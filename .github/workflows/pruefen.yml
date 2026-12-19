@@ -21,11 +21,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # 3.10 ist die kleinste unterstützte Fassung (itertools.pairwise, X | Y in Typangaben)
-        python: ["3.10", "3.13"]
+        # 3.11 ist die älteste Fassung mit Sicherheitsupdates (3.10 endete am 01.10.2026)
+        python: ["3.11", "3.15"]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python }}
       - name: Kompilieren

@@ -1,163 +1,217 @@
-# n8n-kontaktuebersicht
+# Kontaktübersicht für den Pharma-Außendienst, gebaut mit n8n und Claude
 
 [![Prüfen](https://github.com/fidpa/n8n-kontaktuebersicht/actions/workflows/pruefen.yml/badge.svg)](https://github.com/fidpa/n8n-kontaktuebersicht/actions/workflows/pruefen.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![Release](https://img.shields.io/github/v/release/fidpa/n8n-kontaktuebersicht)](https://github.com/fidpa/n8n-kontaktuebersicht/releases)
+[![Lizenz: MIT](https://img.shields.io/badge/Lizenz-MIT-green.svg)](LICENSE)
 ![n8n](https://img.shields.io/badge/n8n-3.6.8-orange)
-![Python](https://img.shields.io/badge/python-3.10%2B-blue)
+![Python](https://img.shields.io/badge/Python-3.11%2B-blue)
+![Status](https://img.shields.io/badge/Status-Prototyp-lightgrey)
 
-Sechs n8n-Abläufe fassen alles zusammen, was über einen Kontakt im Außendienst eines Pharmaunternehmens
-eingeht: WhatsApp-Nachrichten, Antworten eines Chatbots, Besuchsberichte und Terminprotokolle aus dem CRM, in
-mehreren Sprachen. Daraus entsteht eine kurze Übersicht in der Sprache des Vertreters, in der jede Aussage die
-Ereignisse nennt, auf die sie sich stützt. Vorher prüft ein Kontrollpunkt jede Nachricht auf Hinweise, die die
-Arzneimittelsicherheit sehen muss.
+Bevor ein Vertreter einen Arzt oder eine Apotheke besucht, will er in zwei Minuten wissen, was seit dem
+letzten Besuch geschehen ist. Die Antwort steckt verstreut in WhatsApp-Nachrichten, Antworten eines
+Chatbots, Besuchsberichten und Terminprotokollen, oft in mehreren Sprachen.
 
-Es ist ein Prototyp mit **erfundenen Daten**. CRM, Ticketsystem und Nachrichteneingang sind in n8n Data
-Tables nachgebildet, die Ansichten sind statische HTML-Seiten. Code, Prompts und Namen der Abläufe sind
-deutsch, die Testdaten englisch und französisch.
+Sechs n8n-Abläufe fassen das je Kontakt zu einer kurzen Übersicht in der Sprache des Vertreters zusammen.
+Jeder Punkt darin nennt die Nachrichten, auf die er sich stützt; nur das Kurzbild aus zwei Sätzen steht
+ohne Quelle. Vorher sieht ein Kontrollpunkt jede Nachricht durch, damit ein Hinweis auf eine Nebenwirkung
+nicht in der Zusammenfassung untergeht, sondern bei der Arzneimittelsicherheit landet.
 
-![Kontaktseite mit Übersicht, Quellen und Zeitleiste](bilder/kontakt_K-GH-001.png)
+Das Repo ist ein **Prototyp mit erfundenen Daten**. CRM, Ticketsystem und Nachrichteneingang sind in
+n8n Data Tables nachgebildet, die Ansichten sind statische HTML-Seiten.
 
-## Schnellstart
+> **Sprachhinweis:** Code, Prompts, Abläufe und diese Dokumentation sind deutsch. Die Prompts sind so
+> gegen das Modell getestet; eine Übersetzung hieße, neu zu testen. Die Nachrichten im Testsatz sind
+> englisch und französisch, die Titel der CRM-Termine deutsch. Die Übersichten erscheinen in der Sprache
+> des Vertreters, die Kontaktseite ist englisch beschriftet.
 
-Voraussetzungen: Docker, Python 3.10 oder neuer (nur Standardbibliothek), ein API-Schlüssel von Anthropic.
+![Kontaktseite: links die Stammdaten, in der Mitte die Übersicht mit Quellen, rechts alle Nachrichten](bilder/kontakt_K-GH-001.png)
 
-```bash
-docker compose up -d                                    # n8n 3.6.8, nur an 127.0.0.1:5678
-python3 -I werkzeuge/instanz.py                         # Konto und API-Schlüssel für die Werkzeuge
-read -rs ANTHROPIC_API_KEY && export ANTHROPIC_API_KEY  # Schlüssel einfügen, er erscheint nicht
-python3 -I werkzeuge/einrichten.py --neu && unset ANTHROPIC_API_KEY
-python3 -I werkzeuge/ablaeufe.py                        # Abläufe bauen und einspielen
-```
+## Inhalt
 
-Danach die Abläufe auslösen und die Ansichten erzeugen, siehe [Bedienen](#bedienen).
+- [Was die Abläufe tun](#was-die-abläufe-tun)
+- [Grenzen](#grenzen)
+- [Schnellstart](#schnellstart)
+- [Bedienen](#bedienen)
+- [Testsatz und Ergebnis](#testsatz-und-ergebnis)
+- [Anpassen](#anpassen)
+- [Aufbau des Repos](#aufbau-des-repos)
 
-## Umfang
+## Was die Abläufe tun
 
-**Ziel:** zeigen, wie ein Ablauf in n8n Nachrichten aus mehreren Kanälen und Sprachen zu einer belegten
-Übersicht verdichtet, ohne dass Hinweise für die Arzneimittelsicherheit untergehen, und wie er im Betrieb
-überwacht wird. Alles läuft auf dem eigenen Rechner mit erfundenen Daten.
-
-**Gehört nicht dazu:**
-
-- Anbindung an ein echtes CRM oder an echtes WhatsApp; beides ist in Data Tables nachgebildet,
-- andere Modellanbieter als Anthropic,
-- eine englische Fassung von Code, Prompts und Doku,
-- Härtung für den Betrieb im Netz: Anmeldung an den Webhooks, HTTPS, Zugriff außerhalb von localhost
-  (siehe [SECURITY.md](SECURITY.md)),
-- n8n Cloud.
-
-## Was die Abläufe leisten
-
-- **Nichts doppelt:** Neue Terminprotokolle kommen über ein Wasserzeichen mit Überlappung herein, ein Hash
-  über den Text erkennt unveränderte Einträge. Ein zweiter Lauf ohne neue Daten ändert nichts und ruft kein
-  Modell auf.
-- **Kontrollpunkt Arzneimittelsicherheit:** Claude Sonnet 5.5 ordnet jede Nachricht einer von fünf Kategorien
-  zu (Nebenwirkung, besondere Situation, Produktbeschwerde, unklar, keine) und zitiert die Textstelle in der
-  Originalsprache. Treffer gehen als Vorlage an Menschen. Ob eine Meldepflicht besteht, entscheidet das
-  Modell nicht, und die Meldepflicht des Vertreters bleibt.
-- **Übersicht mit Belegen:** Kurzbild, offene Punkte, letzte Kontakte und Vorschläge für das nächste
-  Gespräch, jeweils mit den Kennungen der Ereignisse. Ein Code-Knoten verwirft die Übersicht, wenn sie eine
-  Kennung nennt, die es beim Kontakt nicht gibt, oder eine Aussage ohne Quelle enthält. Das HTML entsteht nur
-  aus festen Bausteinen, Text des Modells wird maskiert.
-- **Strukturierte Ausgabe:** Beide Modellaufrufe laufen per HTTP Request gegen die Messages API, mit
-  JSON-Schema für die Antwort. Ablehnung, abgeschnittene Antwort und unbekannte Kategorie lösen einen Fehler
-  aus, statt still weiterzulaufen.
-- **Termine:** Nur ein gehaltener Termin mit Notizen wird ein Ereignis. Der nächste Termin wird bei jedem Lauf
-  aus allen geplanten neu bestimmt, damit Verschiebung und Absage ohne eigene Meldung wirken. Ein abgesagtes
-  oder gelöschtes Protokoll wird zurückgezogen, ein Hinweis an die Arzneimittelsicherheit bleibt bestehen.
-- **Datenschutz:** Kontakte ohne Einwilligung bekommen keine Übersicht. Das Modell ist angewiesen, keine
-  Namen, Initialen, Altersangaben oder das Geschlecht von Patienten zu übernehmen; im Testlauf fehlten sie in
-  allen Übersichten, obwohl die Nachrichten sie enthielten.
-- **Betrieb:** Eine tägliche Prüfung meldet veraltete Übersichten, Kontakte mit Termin in den nächsten
-  24 Stunden ohne aktuellen Stand und einen Rückstand am Kontrollpunkt. Ein Fehlerablauf fängt Fehler aller
-  übrigen Abläufe. Der Vertreter gibt mit einem Klick Rückmeldung, „gehört nicht hinein“ kennzeichnet die
-  Übersicht und legt einen Alarm an.
-
-## Aufbau
+Zeiten in der Zeitzone Europe/Berlin (`GENERIC_TIMEZONE` in `docker-compose.yml`).
 
 | Ablauf | Auslöser | Was er tut |
 |---|---|---|
-| 1 CRM-Meetings einsammeln | alle 15 Minuten | Protokolle gehaltener Termine als Ereignisse übernehmen, abgesagte und gelöschte zurückziehen, nächsten Termin am Kontakt setzen, Wasserzeichen fortschreiben |
-| 2 Kontrollpunkt Arzneimittelsicherheit | alle 15 Minuten | jedes ungeprüfte Ereignis einordnen, Hinweise in die Liste für die Arzneimittelsicherheit |
-| 3 Kontaktübersicht | nachts um 2 Uhr | Kontakte mit Einwilligung und neuen, geprüften Ereignissen auswählen, Termin am nächsten Tag zuerst; verdichten, Quellen prüfen, am Kontakt speichern, Lauf protokollieren |
-| 4 Veraltungsprüfung | täglich um 6 Uhr | Alarm bei veralteten Übersichten, fehlendem Stand vor einem Termin und Rückstand am Kontrollpunkt |
-| 5 Rückmeldung | Webhooks `rueckmeldung` und `rueckmeldung-ticket` | hilfreich oder nicht hilfreich, optional ein Grund aus fester Liste; Einzelheiten als Ticket |
-| 9 Fehlerablauf | Fehler in 1 bis 5 | Alarm mit Priorität (im Betrieb ein Ticket) |
+| 1 CRM-Meetings einsammeln | alle 15 Minuten | übernimmt die Protokolle gehaltener Termine als Nachrichten, zieht abgesagte und gelöschte zurück, setzt den nächsten Termin am Kontakt |
+| 2 Kontrollpunkt Arzneimittelsicherheit | alle 15 Minuten | ordnet jede neue Nachricht ein und legt der Arzneimittelsicherheit Hinweise vor |
+| 3 Kontaktübersicht | nachts um 2 Uhr | verdichtet die geprüften Nachrichten je Kontakt, prüft die Quellen, speichert die Übersicht am Kontakt |
+| 4 Veraltungsprüfung | täglich um 6 Uhr | meldet Übersichten, die hinter den Nachrichten zurückliegen, Kontakte mit Termin in den nächsten 24 Stunden ohne aktuelle Übersicht und einen Rückstand am Kontrollpunkt |
+| 5 Rückmeldung | zwei Webhooks | nimmt „hilfreich“ oder „nicht hilfreich“ mit einem Grund aus fester Liste entgegen; der zweite Webhook legt aus `ansicht/ticket.html` ein Ticket mit Freitext an |
+| 9 Fehlerablauf | Fehler in 1 bis 5 | legt einen Alarm mit Priorität an |
 
-Data Tables: `ereignisse`, `crm_meetings`, `kontakte`, `sicherheitshinweise`, `laeufe`, `alarme`, `zustand`.
+**Kontrollpunkt.** Claude Sonnet 5.5 ordnet jede Nachricht einer von fünf Kategorien zu: Nebenwirkung,
+besondere Situation (etwa Schwangerschaft oder Überdosierung), Produktbeschwerde, unklar oder keine.
+Dazu zitiert es die Textstelle in der Originalsprache. Ob eine Meldepflicht besteht, entscheidet ein
+Mensch; die Meldepflicht des Vertreters bleibt davon unberührt.
+
+**Übersicht.** Kurzbild, offene Punkte, letzte Gespräche und Nachrichten sowie Vorschläge für das nächste
+Gespräch; jeder Punkt außer dem Kurzbild trägt die Kennungen seiner Nachrichten. Nennt eine Übersicht
+eine Kennung, die es beim Kontakt nicht gibt, oder enthält sie einen Punkt ohne Quelle, bricht ein
+Code-Knoten den Lauf ab. Dann wird keine Übersicht dieses Laufs gespeichert, und der Fehlerablauf legt
+einen Alarm an. Das HTML entsteht aus festen Bausteinen, Text des Modells wird maskiert.
+
+**Patientendaten.** Namen, Initialen, Alter und Geschlecht von Patienten soll das Modell nicht
+übernehmen. Im Testlauf fehlten Initialen und Alter in allen Übersichten, obwohl die Nachrichten sie
+enthielten; das Geschlecht blieb im Französischen über die Wortform erhalten („une cliente“). Namen von
+Patienten enthält der Testsatz nicht.
+
+**Nichts doppelt.** Neue Protokolle kommen über ein Wasserzeichen herein, also den Zeitpunkt der letzten
+übernommenen Änderung, mit zehn Minuten Überlappung. Ein Hash über den Text erkennt unveränderte
+Protokolle. Ein zweiter Lauf ohne neue Daten ändert nichts und ruft kein Modell auf.
+
+**Betrieb.** Beide Modellaufrufe gehen per HTTP Request an die Messages API, mit JSON-Schema für die
+Antwort und drei Versuchen. Eine Ablehnung, eine abgeschnittene Antwort oder eine unbekannte Kategorie
+bricht den Lauf ab, statt ihn still fortzusetzen, und der Fehlerablauf legt einen Alarm an.
+
+**Rückmeldung.** Meldet ein Vertreter „gehört nicht hinein“, wird die Übersicht gekennzeichnet und nicht
+mehr neu erzeugt, bis ein Mensch sie geprüft hat; dazu entsteht ein Alarm.
 
 ![Ablauf 2 im n8n-Editor](bilder/n8n_ablauf2.png)
 
-Die Abläufe entstehen aus Python (`werkzeuge/ablaeufe.py`), nicht im Editor. So stehen Prompts, JSON-Schemas
-und Code-Knoten an einer Stelle unter Versionskontrolle. Die Dateien unter `workflows/` sind der erzeugte
-Stand zum Lesen; Kennungen von Tabellen und Credential stehen dort als Platzhalter (`TABELLE_kontakte`,
-`CREDENTIAL_ANTHROPIC`, `FEHLERABLAUF`).
+## Grenzen
 
-## Testsatz
+- **Kein Meldeweg.** Der Kontrollpunkt ersetzt nicht die Meldung durch den Vertreter, er fängt nur auf,
+  was dabei übersehen wird. In einem echten Betrieb legt die Arzneimittelsicherheit die Kategorien fest
+  und prüft stichprobenweise auch Nachrichten, die das Modell als „keine“ einordnet.
+- **Quellen nur auf Existenz geprüft.** Die Prüfung stellt sicher, dass jede genannte Kennung zum Kontakt
+  gehört. Ob die Nachricht die Aussage deckt, prüft sie nicht.
+- **Daten gehen an Anthropic.** Kontrollpunkt und Übersicht schicken den Text der Nachrichten an die API.
+  Mit echten Daten bräuchte das eine Datenschutz-Folgenabschätzung, einen Vertrag mit dem Anbieter und
+  Löschfristen.
+- **Nur für den eigenen Rechner.** Docker gibt den Port von n8n nur auf `127.0.0.1` frei, die Webhooks
+  haben keine Anmeldung. Wer den Port öffnet, öffnet sie mit; Einzelheiten in [SECURITY.md](SECURITY.md).
+- **Nachbildungen.** Mit einem echten CRM treten Abfragen an das CRM an die Stelle der Tabelle
+  `crm_meetings` und Felder am Kontakt an die Stelle der Tabelle `kontakte`. Die Notizen an den Knoten
+  nennen die Stellen.
+- **Speicher.** Alle Data Tables zusammen dürfen in der Standardeinstellung 200 MiB groß werden
+  ([n8n-Doku](https://docs.n8n.io/build/work-with-data/data-tables/), änderbar über
+  `N8N_DATA_TABLES_MAX_SIZE_BYTES`). Für einen Betrieb gehören die Nachrichten in eine eigene Datenbank.
 
-Vier Kontakte in Ghana, der Côte d'Ivoire und Jamaika, 18 Nachrichten und Berichte auf Englisch und
-Französisch, elf Termine in allen Zuständen. Im Satz stecken zwei Nebenwirkungen (eine beiläufig mit „FYI“
-erwähnt), eine Schwangerschaft, eine beschädigte Charge mit zwei Folgeerwähnungen, eine allgemeine Frage zur
-Einnahme als Fangfrage, ein „STOP“ und ein doppelt angelegter, gelöschter Termin.
+**Nicht geplant:** Anbindung an ein echtes CRM oder an WhatsApp, andere Modellanbieter, eine englische
+Fassung, Härtung für den Betrieb im Netz, n8n Cloud. Wünsche werden an dieser Liste gemessen.
 
-Lauf am 19.12.2026 mit n8n 3.6.8 und Claude Sonnet 5.5 (vorher ebenso mit 3.4.3): Der Kontrollpunkt
-ordnete alle 22 Ereignisse in etwa 4 Sekunden ein, darunter beide Nebenwirkungen, die besondere Situation, die Produktbeschwerde samt
-beider Folgeerwähnungen und die Fangfrage als „keine“. Die drei Übersichten entstanden in etwa 10 Sekunden,
-auf Englisch und Französisch; den Kontakt ohne Einwilligung, der sich mit „STOP“ abgemeldet hatte, übersprang
-der Ablauf. Ein zweiter Lauf rief kein Modell auf.
+## Schnellstart
 
-![Vorlage an die Arzneimittelsicherheit](bilder/sicherheitshinweise.png)
+Voraussetzungen: Docker, Python 3.11 oder neuer (nur Standardbibliothek), ein API-Schlüssel von
+Anthropic.
 
-## Einrichten
-
-Die Schritte aus dem [Schnellstart](#schnellstart) im Einzelnen:
+```bash
+git clone https://github.com/fidpa/n8n-kontaktuebersicht.git && cd n8n-kontaktuebersicht
+docker compose up -d                                    # n8n aus docker-compose.yml, nur an 127.0.0.1:5678
+python3 -I werkzeuge/instanz.py                         # Konto und API-Schlüssel für die Werkzeuge
+read -rs ANTHROPIC_API_KEY && export ANTHROPIC_API_KEY  # Schlüssel einfügen, er erscheint nicht
+python3 -I werkzeuge/einrichten.py --neu; unset ANTHROPIC_API_KEY
+python3 -I werkzeuge/ablaeufe.py                        # Abläufe bauen und einspielen
+```
 
 | Schritt | Was entsteht |
 |---|---|
-| `docker compose up -d` | n8n 3.6.8, Datenbank in `.n8n-daten/` |
-| `werkzeuge/instanz.py` | Besitzerkonto `demo@example.com` mit Zufallspasswort (`.n8n-daten/zugang.txt`, für die Oberfläche unter http://localhost:5678) und ein API-Schlüssel für Credentials, Data Tables, Workflows und Executions (`.n8n-daten/api-key.txt`) |
-| `werkzeuge/einrichten.py --neu` | sieben Data Tables mit dem Testsatz; beim ersten Lauf das Credential für Anthropic aus `ANTHROPIC_API_KEY` |
-| `werkzeuge/ablaeufe.py` | die sechs Abläufe, veröffentlicht und mit dem Fehlerablauf verbunden |
+| `instanz.py` | Besitzerkonto `demo@example.com` mit Zufallspasswort in `.n8n-daten/zugang.txt` (für die Oberfläche unter http://localhost:5678) und ein API-Schlüssel in `.n8n-daten/api-key.txt`, beide mit den Rechten 600 |
+| `einrichten.py --neu` | sieben Data Tables mit dem Testsatz; beim ersten Lauf das Credential für Anthropic, das n8n verschlüsselt speichert |
+| `ablaeufe.py` | die sechs Abläufe, veröffentlicht und mit dem Fehlerablauf verbunden |
 
-`instanz.py` nutzt die interne REST-API der Oberfläche, weil die öffentliche API weder Konto noch
-API-Schlüssel anlegen kann. Diese API ist nicht zugesagt; die Version in `docker-compose.yml` ist deshalb
-fest. Wer lieber im Browser arbeitet, legt Konto und Schlüssel dort an (Settings, n8n API) und schreibt den
-Schlüssel nach `.n8n-daten/api-key.txt`.
-
-Das Credential speichert n8n verschlüsselt. `.n8n-daten/` mit Datenbank und Schlüsseln ist per
-`.gitignore` ausgeschlossen; Zugang und API-Schlüssel darin haben die Rechte 600.
+`instanz.py` nutzt die interne REST-API der Oberfläche, weil die öffentliche API weder Konten noch
+API-Schlüssel anlegt. n8n sichert diese interne API nicht als stabil zu, deshalb steht die Version von
+n8n in `docker-compose.yml` fest. Wer lieber klickt, legt Konto und Schlüssel im Browser an (Settings,
+n8n API) und schreibt den Schlüssel nach `.n8n-daten/api-key.txt`.
 
 ## Bedienen
 
+Die Zeitpläne laufen von selbst, solange n8n läuft. Für eine Vorführung lösen die Webhooks die Abläufe
+sofort aus, in dieser Reihenfolge:
+
 ```bash
 curl -X POST http://127.0.0.1:5678/webhook/meetings-einsammeln
-curl -X POST http://127.0.0.1:5678/webhook/kontrollpunkt
-curl -X POST http://127.0.0.1:5678/webhook/kontaktuebersicht
+curl -X POST http://127.0.0.1:5678/webhook/kontrollpunkt        # ruft das Modell auf
+curl -X POST http://127.0.0.1:5678/webhook/kontaktuebersicht    # ruft das Modell auf
 curl -X POST http://127.0.0.1:5678/webhook/veraltungspruefung
-python3 -I werkzeuge/ansicht.py            # HTML-Ansichten nach ansicht/
+python3 -I werkzeuge/ansicht.py                                  # HTML-Ansichten nach ansicht/
 ```
 
-`ansicht/kontakt_<id>.html` zeigt Übersicht und Zeitleiste; die Knöpfe der Rückmeldung senden an Ablauf 5,
-solange n8n läuft. `ansicht/sicherheitshinweise.html` ist die Vorlage an die Arzneimittelsicherheit.
-Rückmeldung ohne Browser:
+`ansicht/kontakt_<kennung>.html` zeigt Übersicht und Nachrichten eines Kontakts; die Knöpfe der
+Rückmeldung senden an Ablauf 5, solange n8n läuft. `ansicht/sicherheitshinweise.html` ist die Vorlage
+an die Arzneimittelsicherheit. Eine Rückmeldung geht auch ohne Browser:
 
 ```bash
 curl -X POST http://127.0.0.1:5678/webhook/rueckmeldung -d kontakt_id=K-GH-001 -d wert=nicht_hilfreich -d grund=fehlt
 ```
 
-`python3 -I werkzeuge/einrichten.py --neu` setzt alles auf den Ausgangszustand zurück, danach
-`python3 -I werkzeuge/ablaeufe.py`, weil die Tabellen neue Kennungen bekommen.
+Zurück auf den Ausgangszustand: `python3 -I werkzeuge/einrichten.py --neu`, danach
+`python3 -I werkzeuge/ablaeufe.py`, weil die Tabellen neue Kennungen bekommen. Anhalten mit
+`docker compose stop`; die Daten in `.n8n-daten/` bleiben.
 
-## Grenzen
+**Kosten.** Jeder Lauf von Kontrollpunkt und Übersicht ist eine bezahlte Anfrage an Anthropic. Ein
+Kommentar in `ablaeufe.py` schätzt den Kontrollpunkt auf etwa 0,3 US-Cent je Nachricht; gemessen ist das
+nicht.
 
-- Der Kontrollpunkt ist ein zweites Netz, kein Meldeweg. Im Betrieb legt die Arzneimittelsicherheit die
-  Kategorien fest und prüft auch Nachrichten, die das Modell als „keine“ einordnet, stichprobenweise.
-- Die Prüfung der Quellen stellt nur sicher, dass jede genannte Kennung zum Kontakt gehört. Ob das Ereignis
-  die Aussage deckt, prüft sie nicht.
-- CRM, Ticketsystem und Nachrichteneingang sind Nachbildungen. Gegen ein echtes CRM ersetzen Abfragen und
-  ein Feld am Kontakt die Tabellen `crm_meetings` und `kontakte`; die Notizen an den Knoten nennen die Stellen.
-- Data Tables tragen in der Standardeinstellung zusammen höchstens 200 MiB. Für den Betrieb gehört der
-  Ereignisspeicher in eine eigene Datenbank.
+## Testsatz und Ergebnis
+
+Der Testsatz unter `daten/` hat vier Kontakte in Ghana, der Côte d'Ivoire und Jamaika, 18 Nachrichten
+(WhatsApp und Besuchsberichte) auf Englisch und Französisch und elf Termine in allen Zuständen. Vier der
+Termine haben ein Protokoll, so prüft der Kontrollpunkt 22 Nachrichten. Darin stecken:
+
+- zwei Nebenwirkungen, eine davon beiläufig mit „FYI“ erwähnt,
+- eine Schwangerschaft ohne Nebenwirkung,
+- eine beschädigte Charge mit zwei späteren Erwähnungen,
+- eine allgemeine Frage zur Einnahme als Fangfrage,
+- ein Kontakt, der sich mit „STOP“ abgemeldet hat (die Einwilligung ist in den Stammdaten schon
+  zurückgezogen; die Abläufe werten „STOP“ nicht selbst aus),
+- ein doppelt angelegter und wieder gelöschter Termin.
+
+Die geplanten Termine liegen im Dezember 2026. Danach hat kein Kontakt mehr einen nächsten Termin, und
+die Warnung von Ablauf 4 zu Terminen in den nächsten 24 Stunden bleibt still.
+
+Lauf am 19.12.2026 mit n8n 3.6.8 und Claude Sonnet 5.5, Zeiten als Antwortdauer der Webhooks: Der
+Kontrollpunkt brauchte für alle 22 Nachrichten etwa 3,5 Sekunden. Er legte sechs Hinweise vor: beide
+Nebenwirkungen, die Schwangerschaft und die Charge mit beiden späteren Erwähnungen. Die Fangfrage
+ordnete er als „keine“ ein. Drei Übersichten entstanden in etwa 8 Sekunden, auf Englisch und
+Französisch; den vierten Kontakt übersprang der Ablauf, weil er keine Einwilligung hat. Ein zweiter Lauf
+rief kein Modell auf. Mit der älteren n8n-Version 3.4.3 kam dasselbe heraus.
+
+![Vorlage an die Arzneimittelsicherheit mit Kategorie, Auszug und Begründung](bilder/sicherheitshinweise.png)
+
+## Anpassen
+
+Die Abläufe entstehen aus `werkzeuge/ablaeufe.py`, nicht im Editor. Prompts, JSON-Schemas und der Code
+der Knoten stehen dort an einer Stelle unter Versionskontrolle. Nach einer Änderung `ablaeufe.py` erneut
+ausführen; die CI prüft, dass `workflows/` zum Skript passt.
+
+| Was | Wo in `ablaeufe.py` | Stand |
+|---|---|---|
+| Modell am Kontrollpunkt | `MODELL_PRUEFUNG`, Denkstufe `EFFORT_PRUEFUNG` | `claude-sonnet-5-5`, `high` |
+| Modell der Übersicht | `MODELL_UEBERSICHT`, Denkstufe `effort` in `JS_ANFRAGE_UEBERSICHT` | `claude-sonnet-5-5`, `medium` |
+| Prompts | `SYSTEM_PRUEFUNG`, `SYSTEM_UEBERSICHT` | |
+| Zeitpläne | `zeitplan(...)` in den Funktionen `ablauf_*` | 15 Minuten, 2 Uhr, 6 Uhr |
+| Zielwert der Aktualität und Fenster der Terminwarnung | `grenzeMs` in `JS_VERALTET` | 24 Stunden |
+| Gründe der Rückmeldung | `GRUENDE` | vier Gründe |
+
+Die Dateien unter `workflows/` sind der erzeugte Stand zum Lesen. Statt der Kennungen einer Instanz
+tragen sie Platzhalter (`TABELLE_<name>`, `CREDENTIAL_ANTHROPIC`, `FEHLERABLAUF`); eingespielt wird
+deshalb mit `ablaeufe.py`, nicht über den Import von n8n.
+
+## Aufbau des Repos
+
+| Pfad | Inhalt |
+|---|---|
+| `werkzeuge/instanz.py` | Konto und API-Schlüssel einer frischen Instanz |
+| `werkzeuge/einrichten.py` | Data Tables, Testsatz, Credential |
+| `werkzeuge/ablaeufe.py` | Bau der Abläufe samt Prompts und Schemas |
+| `werkzeuge/ansicht.py` | HTML-Ansichten aus den Tabellen |
+| `workflows/` | erzeugte Abläufe mit Platzhaltern |
+| `daten/` | erfundener Testsatz |
+| `bilder/` | Bildschirmfotos für diese Datei |
+
+Änderungen stehen im [CHANGELOG](CHANGELOG.md), Beiträge regelt [CONTRIBUTING](CONTRIBUTING.md).
 
 ## Lizenz
 
