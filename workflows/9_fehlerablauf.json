@@ -1,0 +1,89 @@
+{
+  "name": "9 Fehlerablauf",
+  "nodes": [
+    {
+      "id": "593597bc-152c-59fd-b324-f94886de6c32",
+      "name": "Fehler in einem Ablauf",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        100
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "089e451b-2a9d-5bc5-beb5-7ae01cc45493",
+      "name": "Alarm aufbereiten",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        260,
+        100
+      ],
+      "parameters": {
+        "jsCode": "const f = $json;\nreturn [{ json: {\n  zeitpunkt: new Date().toISOString(),\n  ablauf: f.workflow?.name || 'unbekannt',\n  art: 'fehler',\n  prioritaet: 'P2',\n  meldung: `${f.execution?.lastNodeExecuted || ''}: ${f.execution?.error?.description || f.execution?.error?.message || 'unbekannter Fehler'} (Ausführung ${f.execution?.id || '-'})`,\n}}];"
+      }
+    },
+    {
+      "id": "486f8ff0-a386-59f1-9b24-90fe5166f373",
+      "name": "Alarm anlegen",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        500,
+        100
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "insert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "TABELLE_alarme"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "notes": "Im Betrieb: Ticket mit Priorität an den Service-Owner",
+      "notesInFlow": true
+    }
+  ],
+  "connections": {
+    "Fehler in einem Ablauf": {
+      "main": [
+        [
+          {
+            "node": "Alarm aufbereiten",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Alarm aufbereiten": {
+      "main": [
+        [
+          {
+            "node": "Alarm anlegen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "saveDataSuccessExecution": "all",
+    "saveDataErrorExecution": "all"
+  }
+}

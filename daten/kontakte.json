@@ -1,0 +1,62 @@
+[
+  {
+    "kontakt_id": "K-GH-001",
+    "name": "Dr. Samuel Addo",
+    "rolle": "General practitioner, own practice",
+    "ort": "Accra",
+    "markt": "Ghana",
+    "inhaber_rep": "Abena Owusu",
+    "rep_sprache": "en",
+    "einwilligung": true,
+    "naechster_termin": null,
+    "uebersicht": "",
+    "uebersicht_stand": null,
+    "uebersicht_termin": null,
+    "rueckmeldung": ""
+  },
+  {
+    "kontakt_id": "K-CI-002",
+    "name": "Pharmacie du Plateau (Dr. Awa Diallo)",
+    "rolle": "Pharmacienne titulaire",
+    "ort": "Abidjan",
+    "markt": "Côte d'Ivoire",
+    "inhaber_rep": "Yao Kouassi",
+    "rep_sprache": "fr",
+    "einwilligung": true,
+    "naechster_termin": null,
+    "uebersicht": "",
+    "uebersicht_stand": null,
+    "uebersicht_termin": null,
+    "rueckmeldung": ""
+  },
+  {
+    "kontakt_id": "K-JM-003",
+    "name": "Dr. Marcia Campbell",
+    "rolle": "Internist, clinic",
+    "ort": "Kingston",
+    "markt": "Jamaica",
+    "inhaber_rep": "Andre Brown",
+    "rep_sprache": "en",
+    "einwilligung": false,
+    "naechster_termin": null,
+    "uebersicht": "",
+    "uebersicht_stand": null,
+    "uebersicht_termin": null,
+    "rueckmeldung": ""
+  },
+  {
+    "kontakt_id": "K-GH-004",
+    "name": "Dr. Grace Ofori",
+    "rolle": "Gynaecologist, hospital",
+    "ort": "Accra",
+    "markt": "Ghana",
+    "inhaber_rep": "Kofi Mensah",
+    "rep_sprache": "en",
+    "einwilligung": true,
+    "naechster_termin": null,
+    "uebersicht": "Bereits erzeugt, keine neuen Ereignisse seither.",
+    "uebersicht_stand": "2026-12-02T02:00:00+00:00",
+    "uebersicht_termin": "2026-12-15T11:00:00+00:00",
+    "rueckmeldung": "hilfreich"
+  }
+]

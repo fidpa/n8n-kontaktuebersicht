@@ -1,0 +1,376 @@
+{
+  "name": "3 Kontaktübersicht",
+  "nodes": [
+    {
+      "id": "27ca76ab-87fe-5da3-af84-d22b70177350",
+      "name": "Nachts um 2 Uhr",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 2 * * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "d42dba34-b779-5d0c-a99c-f0ce0426245a",
+      "name": "Manuell starten",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        200
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "kontaktuebersicht",
+        "responseMode": "lastNode",
+        "responseData": "allEntries",
+        "options": {}
+      },
+      "webhookId": "38b6856a-146c-5cb1-bcaa-c7ee02bdacfb"
+    },
+    {
+      "id": "efb8bea8-f52f-5e9e-9c8b-d11e50635aed",
+      "name": "Kontakte lesen",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        260,
+        100
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "TABELLE_kontakte"
+        },
+        "returnAll": true
+      }
+    },
+    {
+      "id": "286685d8-b341-5c0c-8258-421c6fc7130a",
+      "name": "Ereignisse lesen",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        500,
+        100
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "TABELLE_ereignisse"
+        },
+        "returnAll": true
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "ae811509-6303-5cb1-812e-6e13dbc6ffe8",
+      "name": "Kontakte auswählen",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        740,
+        100
+      ],
+      "parameters": {
+        "jsCode": "const jetzt = () => new Date().toISOString();\nconst zeit = (w) => (w ? Date.parse(w instanceof Date ? w.toISOString() : String(w)) : 0);\nconst fnv = (s) => { let h = 0x811c9dc5; for (const c of String(s)) { h ^= c.codePointAt(0); h = Math.imul(h, 0x01000193) >>> 0; } return h.toString(16).padStart(8, '0'); };\nconst ohneHtml = (s) => String(s || '').replace(/<li>/gi, '- ').replace(/<\\/(p|li)>/gi, '\\n').replace(/<br\\s*\\/?>/gi, '\\n').replace(/<[^>]+>/g, '').replace(/&rarr;/g, '->').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&nbsp;/g, ' ').replace(/\\n{2,}/g, '\\n').trim();\n\n// Nur Kontakte mit Einwilligung und mit geprüften Ereignissen, die neuer sind als ihre Übersicht.\n// Ungeprüfte Ereignisse bleiben draußen, bis der Kontrollpunkt sie gesehen hat.\nconst ereignisse = $('Ereignisse lesen').all().map(e => e.json);\nconst auswahl = [];\nconst protokoll = { start: jetzt(), ohneEinwilligung: [], gemeldet: [], aktuell: [], wartetAufPruefung: 0 };\nfor (const { json: k } of $('Kontakte lesen').all()) {\n  if (!k.einwilligung) { protokoll.ohneEinwilligung.push(k.kontakt_id); continue; }\n  // Gemeldet mit „gehört nicht hinein“: nicht neu erzeugen, bis ein Mensch den gemeldeten Stand geprüft hat\n  if (k.uebersicht_gemeldet) { protokoll.gemeldet.push(k.kontakt_id); continue; }\n  const alle = ereignisse.filter(e => e.kontakt_id === k.kontakt_id);\n  const eigene = alle.filter(e => !e.entfernt_am);   // zurückgezogene Protokolle (abgesagt, gelöscht) nicht verwenden\n  const geprueft = eigene.filter(e => e.sicherheit_geprueft_am);\n  protokoll.wartetAufPruefung += eigene.length - geprueft.length;\n  const neuestes = Math.max(0, ...geprueft.map(e => zeit(e.zeitpunkt)), ...geprueft.map(e => zeit(e.sicherheit_geprueft_am)),\n                            ...alle.map(e => zeit(e.entfernt_am)));\n  // Neu erzeugen auch, wenn sich der nächste Termin seit der letzten Übersicht geändert hat (verschoben, abgesagt)\n  const terminGeaendert = k.uebersicht_stand && zeit(k.naechster_termin) !== zeit(k.uebersicht_termin);\n  if (!geprueft.length || (k.uebersicht_stand && neuestes <= zeit(k.uebersicht_stand) && !terminGeaendert)) { protokoll.aktuell.push(k.kontakt_id); continue; }\n  geprueft.sort((a, b) => zeit(a.zeitpunkt) - zeit(b.zeitpunkt));\n  auswahl.push({ json: { kontakt: k, ereignisse: geprueft, protokoll } });\n}\n// Kontakte mit dem nächsten Termin zuerst\nauswahl.sort((a, b) => (zeit(a.json.kontakt.naechster_termin) || 9e15) - (zeit(b.json.kontakt.naechster_termin) || 9e15));\nreturn auswahl;"
+      },
+      "notes": "Einwilligung, nur geprüfte Ereignisse, Termin morgen zuerst",
+      "notesInFlow": true
+    },
+    {
+      "id": "aa3834a0-7723-50f5-8538-c29d24c052b5",
+      "name": "Anfrage für Übersicht",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        980,
+        100
+      ],
+      "parameters": {
+        "jsCode": "const { kontakt: k, ereignisse } = $json;\nconst sprachen = { en: 'Englisch', fr: 'Französisch', de: 'Deutsch', es: 'Spanisch' };\nconst zeilen = ereignisse.map(e => {\n  const pv = e.sicherheit_status && e.sicherheit_status !== 'keine' ? ' [drug-safety-flag]' : '';\n  return `[${e.ereignis_id}] ${String(e.zeitpunkt).slice(0, 10)} | ${e.quelle} | ${e.verfasser}${pv}\\n${e.text}`;\n}).join('\\n\\n');\nconst termin = k.naechster_termin ? String(k.naechster_termin).slice(0, 10) : 'kein Termin';\nreturn { json: { ...$json, anfrage: {\n  model: 'claude-sonnet-5-5',\n  max_tokens: 8000,\n  system: \"Du bereitest f\\u00fcr einen Medical Representative (MedRep) eines Pharmaunternehmens eine kurze \\u00dcbersicht zu einem Kontakt (Arzt, Apotheke) vor, damit er sich in wenigen Minuten auf das n\\u00e4chste Gespr\\u00e4ch vorbereiten kann. Grundlage sind ausschlie\\u00dflich die mitgelieferten Ereignisse: WhatsApp-Nachrichten, Antworten des Chatbots, Besuchsberichte und Terminprotokolle, in verschiedenen Sprachen.\\n\\nRegeln:\\n1. Verwende nur Informationen aus den Ereignissen. Jede Aussage nennt in quellen die Kennungen der Ereignisse, auf die sie sich st\\u00fctzt. Erfinde nichts und erg\\u00e4nze kein Fachwissen.\\n2. Schreibe in der Zielsprache, die in der Anfrage steht, unabh\\u00e4ngig von der Sprache der Ereignisse.\\n3. Keine Angaben zu einzelnen Patienten: keine Namen, Initialen, Altersangaben oder Geschlecht. Schreibe stattdessen allgemein, zum Beispiel ein Patient.\\n4. Keine medizinischen Bewertungen, keine Aussagen zu Wirksamkeit oder Sicherheit von Produkten und keine Empfehlungen zur Behandlung. Medizinische Fragen des Kontakts nennst du als offenen Punkt f\\u00fcr die Medizinische Information.\\n5. Hinweise auf Nebenwirkungen, besondere Situationen oder Produktm\\u00e4ngel bewertest du nicht. Ereignisse mit der Markierung [drug-safety-flag] wurden der Arzneimittelsicherheit nur zur Pr\\u00fcfung vorgelegt; gemeldet ist damit NICHTS. Nenne sie als offenen Punkt mit genau diesem Hinweis in der Zielsprache (Englisch: flagged for Drug Safety review, please also report via the usual route; Franz\\u00f6sisch: signal\\u00e9 \\u00e0 la pharmacovigilance pour examen, \\u00e0 d\\u00e9clarer aussi par la voie habituelle). Schreibe NICHT, die Arzneimittelsicherheit sei informiert oder der Fall gemeldet.\\n6. Kurz und konkret: kurzbild h\\u00f6chstens zwei S\\u00e4tze; offene_punkte sind Zusagen des Unternehmens oder des MedReps und offene Anfragen des Kontakts, die noch nicht erledigt sind; letzte_interaktionen h\\u00f6chstens vier, neueste zuerst; vorschlaege h\\u00f6chstens drei Punkte f\\u00fcr das n\\u00e4chste Gespr\\u00e4ch, jeweils aus den Ereignissen begr\\u00fcndet.\\n7. Gibt ein Ereignis keinen Anlass f\\u00fcr einen Punkt, lass den Punkt weg. Leere Listen sind erlaubt.\",\n  output_config: { effort: 'medium', format: { type: 'json_schema', schema: {\"type\": \"object\", \"additionalProperties\": false, \"required\": [\"kurzbild\", \"offene_punkte\", \"letzte_interaktionen\", \"vorschlaege\"], \"properties\": {\"kurzbild\": {\"type\": \"string\"}, \"offene_punkte\": {\"type\": \"array\", \"items\": {\"type\": \"object\", \"additionalProperties\": false, \"required\": [\"text\", \"quellen\"], \"properties\": {\"text\": {\"type\": \"string\"}, \"quellen\": {\"type\": \"array\", \"items\": {\"type\": \"string\"}}}}}, \"letzte_interaktionen\": {\"type\": \"array\", \"items\": {\"type\": \"object\", \"additionalProperties\": false, \"required\": [\"datum\", \"text\", \"quellen\"], \"properties\": {\"datum\": {\"type\": \"string\"}, \"text\": {\"type\": \"string\"}, \"quellen\": {\"type\": \"array\", \"items\": {\"type\": \"string\"}}}}}, \"vorschlaege\": {\"type\": \"array\", \"items\": {\"type\": \"object\", \"additionalProperties\": false, \"required\": [\"text\", \"quellen\"], \"properties\": {\"text\": {\"type\": \"string\"}, \"quellen\": {\"type\": \"array\", \"items\": {\"type\": \"string\"}}}}}}} } },\n  messages: [{ role: 'user', content:\n    `Zielsprache: ${sprachen[k.rep_sprache] || 'Englisch'}\\nKontakt: ${k.name}, ${k.rolle}, ${k.ort} (${k.markt})\\nZuständiger MedRep: ${k.inhaber_rep}\\nNächster Termin: ${termin}\\n\\nEreignisse (älteste zuerst):\\n\\n${zeilen}` }],\n}}};",
+        "mode": "runOnceForEachItem"
+      }
+    },
+    {
+      "id": "95ce6879-0299-5652-9ee2-d7184bf496f3",
+      "name": "Claude Sonnet: Übersicht verdichten",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1220,
+        100
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "anthropicApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "anthropic-version",
+              "value": "2023-06-01"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.anfrage) }}",
+        "options": {
+          "timeout": 180000,
+          "batching": {
+            "batch": {
+              "batchSize": 4,
+              "batchInterval": 300
+            }
+          }
+        }
+      },
+      "credentials": {
+        "anthropicApi": {
+          "id": "CREDENTIAL_ANTHROPIC",
+          "name": "Anthropic"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "id": "6617ced1-04c5-541c-9188-8bd3f41b47a8",
+      "name": "Prüfen und aufbereiten",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1460,
+        100
+      ],
+      "parameters": {
+        "jsCode": "const { kontakt: k, ereignisse } = $('Anfrage für Übersicht').item.json;\nconst antwort = $json;\nif (antwort.stop_reason === 'refusal') throw new Error(`Modell hat abgelehnt für ${k.kontakt_id}`);\nif (antwort.stop_reason === 'max_tokens') throw new Error(`Antwort abgeschnitten für ${k.kontakt_id}`);\nconst textBlock = (antwort.content || []).find(b => b.type === 'text');\nconst u = JSON.parse(textBlock.text);\n\n// Prüfung 1: Jede genannte Quelle muss ein Ereignis dieses Kontakts sein.\n// (Ob die Quelle die Aussage deckt, prüft die Stichprobe durch Menschen.)\nconst ids = new Set(ereignisse.map(e => e.ereignis_id));\nconst alle = [...u.offene_punkte, ...u.letzte_interaktionen, ...u.vorschlaege];\nconst fremd = alle.flatMap(p => p.quellen).filter(q => !ids.has(q));\nif (fremd.length) throw new Error(`Unbekannte Quellen in der Übersicht für ${k.kontakt_id}: ${fremd.join(', ')}`);\nconst ohneQuelle = alle.filter(p => !p.quellen.length);\nif (ohneQuelle.length) throw new Error(`Aussage ohne Quelle in der Übersicht für ${k.kontakt_id}`);\n\n// Prüfung 2: HTML nur aus festen Bausteinen, Modelltext wird immer maskiert.\nconst esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst q = (p) => ` <small>[${p.quellen.map(esc).join(', ')}]</small>`;\nconst liste = (titel, punkte, mitDatum) => punkte.length\n  ? `<p><b>${titel}</b></p><ul>${punkte.map(p => `<li>${mitDatum ? esc(p.datum) + ': ' : ''}${esc(p.text)}${q(p)}</li>`).join('')}</ul>` : '';\nconst titel = k.rep_sprache === 'fr'\n  ? ['Aperçu', 'Points ouverts', 'Dernières interactions', 'Pour le prochain entretien', 'Résumé généré par IA à partir de', 'événements. Vérifier les sources.']\n  : ['Overview', 'Open items', 'Recent interactions', 'For the next meeting', 'AI-generated summary from', 'events. Check the sources.'];\nconst stand = new Date().toISOString();\nconst html = `<p><b>${titel[0]}:</b> ${esc(u.kurzbild)}</p>`\n  + liste(titel[1], u.offene_punkte, false)\n  + liste(titel[2], u.letzte_interaktionen, true)\n  + liste(titel[3], u.vorschlaege, false)\n  + `<p><small>${titel[4]} ${ereignisse.length} ${titel[5]} ${stand.slice(0, 16).replace('T', ' ')} UTC</small></p>`;\n\nreturn { json: { id: k.id, uebersicht: html, uebersicht_stand: stand, uebersicht_termin: k.naechster_termin || null } };",
+        "mode": "runOnceForEachItem"
+      },
+      "notes": "Quellen vorhanden, HTML nur aus festen Bausteinen",
+      "notesInFlow": true
+    },
+    {
+      "id": "33118b4a-9553-5542-ac59-3448a6568ac6",
+      "name": "Übersicht am Kontakt speichern",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1700,
+        100
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "TABELLE_kontakte"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "id",
+              "condition": "eq",
+              "keyValue": "={{ $json.id }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "notes": "Im Betrieb: Feld am Kontakt im CRM",
+      "notesInFlow": true
+    },
+    {
+      "id": "91e9856c-46ee-5fa4-9add-5662d2e34f70",
+      "name": "Lauf zusammenfassen",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1940,
+        100
+      ],
+      "parameters": {
+        "jsCode": "const p = $('Kontakte auswählen').first().json.protokoll;\nconst start = p.start;\nconst erzeugt = $('Prüfen und aufbereiten').all().length;\nreturn [{ json: {\n  ablauf: '3 Kontaktübersicht', start: new Date(start).toISOString(), ende: new Date().toISOString(),\n  kontakte: erzeugt, ereignisse: $('Kontakte auswählen').all().reduce((s, i) => s + i.json.ereignisse.length, 0),\n  ergebnis: `${erzeugt} Übersichten erzeugt; ohne Einwilligung übersprungen: ${p.ohneEinwilligung.join(', ') || 'keine'}; gemeldet: ${p.gemeldet.join(', ') || 'keine'}; aktuell: ${p.aktuell.join(', ') || 'keine'}; warten auf Kontrollpunkt: ${p.wartetAufPruefung}`,\n}}];"
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "3585674a-0566-5d7d-a0e7-75cfea4c4a66",
+      "name": "Lauf protokollieren",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        2180,
+        100
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "insert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "TABELLE_laeufe"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Nachts um 2 Uhr": {
+      "main": [
+        [
+          {
+            "node": "Kontakte lesen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Manuell starten": {
+      "main": [
+        [
+          {
+            "node": "Kontakte lesen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Kontakte lesen": {
+      "main": [
+        [
+          {
+            "node": "Ereignisse lesen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ereignisse lesen": {
+      "main": [
+        [
+          {
+            "node": "Kontakte auswählen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Kontakte auswählen": {
+      "main": [
+        [
+          {
+            "node": "Anfrage für Übersicht",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Anfrage für Übersicht": {
+      "main": [
+        [
+          {
+            "node": "Claude Sonnet: Übersicht verdichten",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claude Sonnet: Übersicht verdichten": {
+      "main": [
+        [
+          {
+            "node": "Prüfen und aufbereiten",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prüfen und aufbereiten": {
+      "main": [
+        [
+          {
+            "node": "Übersicht am Kontakt speichern",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Übersicht am Kontakt speichern": {
+      "main": [
+        [
+          {
+            "node": "Lauf zusammenfassen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lauf zusammenfassen": {
+      "main": [
+        [
+          {
+            "node": "Lauf protokollieren",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "saveDataSuccessExecution": "all",
+    "saveDataErrorExecution": "all",
+    "errorWorkflow": "FEHLERABLAUF"
+  }
+}

@@ -1,0 +1,416 @@
+{
+  "name": "1 CRM-Meetings einsammeln",
+  "nodes": [
+    {
+      "id": "95dfe15d-3834-5a85-b805-aec4c430df0d",
+      "name": "Alle 15 Minuten",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 15
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "d42dba34-b779-5d0c-a99c-f0ce0426245a",
+      "name": "Manuell starten",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        200
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "meetings-einsammeln",
+        "responseMode": "lastNode",
+        "responseData": "allEntries",
+        "options": {}
+      },
+      "webhookId": "fcd221af-45f3-5cdf-9516-7797ce580131"
+    },
+    {
+      "id": "4e56b552-2945-5f22-bd33-aa26c406542f",
+      "name": "Wasserzeichen lesen",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        260,
+        100
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "TABELLE_zustand"
+        },
+        "returnAll": true,
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "schluessel",
+              "condition": "eq",
+              "keyValue": "meetings_wasserzeichen"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "afdb0e84-c279-54db-a422-0f0f87cd7809",
+      "name": "CRM-Meetings lesen",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        500,
+        100
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "TABELLE_crm_meetings"
+        },
+        "returnAll": true
+      },
+      "executeOnce": true,
+      "notes": "Nachbildung: im Betrieb Abfragen an das CRM (geändert seit dem Wasserzeichen; geplant ab jetzt)",
+      "notesInFlow": true
+    },
+    {
+      "id": "286685d8-b341-5c0c-8258-421c6fc7130a",
+      "name": "Ereignisse lesen",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        740,
+        100
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "TABELLE_ereignisse"
+        },
+        "returnAll": true
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "efb8bea8-f52f-5e9e-9c8b-d11e50635aed",
+      "name": "Kontakte lesen",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        980,
+        100
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "TABELLE_kontakte"
+        },
+        "returnAll": true
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "d7d36b34-aaa2-59ef-bf2c-09dc613fb2d6",
+      "name": "Protokolle abgleichen",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1220,
+        -60
+      ],
+      "parameters": {
+        "jsCode": "const jetzt = () => new Date().toISOString();\nconst zeit = (w) => (w ? Date.parse(w instanceof Date ? w.toISOString() : String(w)) : 0);\nconst fnv = (s) => { let h = 0x811c9dc5; for (const c of String(s)) { h ^= c.codePointAt(0); h = Math.imul(h, 0x01000193) >>> 0; } return h.toString(16).padStart(8, '0'); };\nconst ohneHtml = (s) => String(s || '').replace(/<li>/gi, '- ').replace(/<\\/(p|li)>/gi, '\\n').replace(/<br\\s*\\/?>/gi, '\\n').replace(/<[^>]+>/g, '').replace(/&rarr;/g, '->').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&nbsp;/g, ' ').replace(/\\n{2,}/g, '\\n').trim();\n\n// Wasserzeichen mit Überlappung, damit spät gespeicherte Änderungen nicht verloren gehen\nconst ueberlappungMs = 10 * 60 * 1000;\nconst wasserzeichen = zeit($('Wasserzeichen lesen').first().json.wert) - ueberlappungMs;\nconst vorhanden = new Map($('Ereignisse lesen').all().map(e => [e.json.ereignis_id, e.json]));\n\nconst aenderungen = [];\nfor (const { json: m } of $('CRM-Meetings lesen').all()) {\n  if (Math.max(zeit(m.geaendert_am), zeit(m.geloescht_am)) < wasserzeichen) continue;\n  const id = `CRM-${m.meeting_id}`;\n  const alt = vorhanden.get(id);\n  const notizen = ohneHtml(m.notizen);\n  if (m.status !== 'Held' || m.geloescht_am || !notizen) {\n    // Geplant, abgesagt, gelöscht oder ohne Notizen: kein Ereignis. War es eines, zurückziehen.\n    if (alt && !alt.entfernt_am) aenderungen.push({ json: { ereignis_id: id, entfernt_am: jetzt() } });\n    continue;\n  }\n  const text = `${m.titel}\\n${notizen}`;\n  const hash = fnv(text);\n  if (alt && alt.hash === hash) {\n    // Text gleich: nicht neu prüfen. Nur Datum nachziehen oder ein zurückgezogenes Protokoll wiederherstellen.\n    if (zeit(alt.zeitpunkt) !== zeit(m.zeitpunkt) || alt.entfernt_am)\n      aenderungen.push({ json: { ereignis_id: id, zeitpunkt: m.zeitpunkt, entfernt_am: null } });\n    continue;                                          // sonst unverändert: nichts tun (Idempotenz)\n  }\n  aenderungen.push({ json: {\n    ereignis_id: id, kontakt_id: m.kontakt_id, quelle: 'crm_meeting', quell_id: m.meeting_id,\n    zeitpunkt: m.zeitpunkt, verfasser: 'CRM-Terminprotokoll', sprache: '', text, hash,\n    sicherheit_status: '', sicherheit_begruendung: '', sicherheit_auszug: '',\n    sicherheit_geprueft_am: null,                       // neues oder geändertes Protokoll wird (neu) geprüft\n    verarbeitet_am: jetzt(), entfernt_am: null,\n  }});\n}\nreturn aenderungen;"
+      },
+      "notes": "Nur gehaltene Termine mit Notizen; Hash gegen Doppelverarbeitung",
+      "notesInFlow": true
+    },
+    {
+      "id": "f0e95510-e9fa-5d78-8738-f539022503ef",
+      "name": "In Ereignisse übernehmen",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1460,
+        -60
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "upsert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "TABELLE_ereignisse"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "ereignis_id",
+              "condition": "eq",
+              "keyValue": "={{ $json.ereignis_id }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "fc2992ca-e038-51ee-bfdd-d8cb355a6025",
+      "name": "Nächsten Termin bestimmen",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1220,
+        140
+      ],
+      "parameters": {
+        "jsCode": "const jetzt = () => new Date().toISOString();\nconst zeit = (w) => (w ? Date.parse(w instanceof Date ? w.toISOString() : String(w)) : 0);\nconst fnv = (s) => { let h = 0x811c9dc5; for (const c of String(s)) { h ^= c.codePointAt(0); h = Math.imul(h, 0x01000193) >>> 0; } return h.toString(16).padStart(8, '0'); };\nconst ohneHtml = (s) => String(s || '').replace(/<li>/gi, '- ').replace(/<\\/(p|li)>/gi, '\\n').replace(/<br\\s*\\/?>/gi, '\\n').replace(/<[^>]+>/g, '').replace(/&rarr;/g, '->').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&nbsp;/g, ' ').replace(/\\n{2,}/g, '\\n').trim();\n\n// Bei jedem Lauf aus allen geplanten Terminen neu bestimmt, nicht nur aus den geänderten: So wirken\n// Verschiebung, Absage, Löschung und ein verstrichener Termin auch ohne eigene Änderungsmeldung.\n// Im Betrieb eine Abfrage: Meetings mit Status Planned und Beginn ab jetzt, mit den verknüpften Kontakten.\nconst jetztMs = Date.now();\nconst naechster = new Map();\nfor (const { json: m } of $('CRM-Meetings lesen').all()) {\n  if (m.status !== 'Planned' || m.geloescht_am || zeit(m.zeitpunkt) < jetztMs) continue;\n  const bisher = naechster.get(m.kontakt_id);\n  if (!bisher || zeit(m.zeitpunkt) < zeit(bisher)) naechster.set(m.kontakt_id, m.zeitpunkt);\n}\nconst aenderungen = [];\nfor (const { json: k } of $('Kontakte lesen').all()) {\n  const termin = naechster.get(k.kontakt_id) || null;\n  if (zeit(termin) !== zeit(k.naechster_termin))\n    aenderungen.push({ json: { kontakt_id: k.kontakt_id, naechster_termin: termin } });\n}\nreturn aenderungen;"
+      },
+      "notes": "Frühester geplanter Termin ab jetzt, bei jedem Lauf neu",
+      "notesInFlow": true
+    },
+    {
+      "id": "529933c3-808f-5b5c-beb7-975e1c33731f",
+      "name": "Termin am Kontakt speichern",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1460,
+        140
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "TABELLE_kontakte"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "kontakt_id",
+              "condition": "eq",
+              "keyValue": "={{ $json.kontakt_id }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "notes": "Im Betrieb: Feld am Kontakt im CRM",
+      "notesInFlow": true
+    },
+    {
+      "id": "34d459b8-55eb-5ecf-8062-f3a8c109b1b4",
+      "name": "Neues Wasserzeichen",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1220,
+        340
+      ],
+      "parameters": {
+        "jsCode": "const jetzt = () => new Date().toISOString();\nconst zeit = (w) => (w ? Date.parse(w instanceof Date ? w.toISOString() : String(w)) : 0);\nconst fnv = (s) => { let h = 0x811c9dc5; for (const c of String(s)) { h ^= c.codePointAt(0); h = Math.imul(h, 0x01000193) >>> 0; } return h.toString(16).padStart(8, '0'); };\nconst ohneHtml = (s) => String(s || '').replace(/<li>/gi, '- ').replace(/<\\/(p|li)>/gi, '\\n').replace(/<br\\s*\\/?>/gi, '\\n').replace(/<[^>]+>/g, '').replace(/&rarr;/g, '->').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&nbsp;/g, ' ').replace(/\\n{2,}/g, '\\n').trim();\n\nconst meetings = $('CRM-Meetings lesen').all().map(m => Math.max(zeit(m.json.geaendert_am), zeit(m.json.geloescht_am)));\nreturn [{ json: { schluessel: 'meetings_wasserzeichen', wert: new Date(Math.max(...meetings)).toISOString() } }];"
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "45ae271c-6446-53c2-933a-6ef030867603",
+      "name": "Wasserzeichen speichern",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1460,
+        340
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "TABELLE_zustand"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "schluessel",
+              "condition": "eq",
+              "keyValue": "meetings_wasserzeichen"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Alle 15 Minuten": {
+      "main": [
+        [
+          {
+            "node": "Wasserzeichen lesen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Manuell starten": {
+      "main": [
+        [
+          {
+            "node": "Wasserzeichen lesen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wasserzeichen lesen": {
+      "main": [
+        [
+          {
+            "node": "CRM-Meetings lesen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "CRM-Meetings lesen": {
+      "main": [
+        [
+          {
+            "node": "Ereignisse lesen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ereignisse lesen": {
+      "main": [
+        [
+          {
+            "node": "Kontakte lesen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Kontakte lesen": {
+      "main": [
+        [
+          {
+            "node": "Protokolle abgleichen",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Nächsten Termin bestimmen",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Neues Wasserzeichen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Protokolle abgleichen": {
+      "main": [
+        [
+          {
+            "node": "In Ereignisse übernehmen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Nächsten Termin bestimmen": {
+      "main": [
+        [
+          {
+            "node": "Termin am Kontakt speichern",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Neues Wasserzeichen": {
+      "main": [
+        [
+          {
+            "node": "Wasserzeichen speichern",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "saveDataSuccessExecution": "all",
+    "saveDataErrorExecution": "all",
+    "errorWorkflow": "FEHLERABLAUF"
+  }
+}

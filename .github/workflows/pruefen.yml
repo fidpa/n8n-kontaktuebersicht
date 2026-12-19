@@ -1,0 +1,43 @@
+name: Prüfen
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pruefen:
+    name: Prüfen (Python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # 3.10 ist die kleinste unterstützte Fassung (itertools.pairwise, X | Y in Typangaben)
+        python: ["3.10", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Kompilieren
+        run: python -m py_compile werkzeuge/*.py
+      - name: Ruff
+        run: pipx run ruff check .
+      - name: JSON gültig
+        run: for f in daten/*.json workflows/*.json; do python -m json.tool "$f" > /dev/null || exit 1; done
+      - name: workflows/ passt zu ablaeufe.py
+        # Die Dateien entstehen aus werkzeuge/ablaeufe.py. Wer sie von Hand ändert oder nach einer
+        # Änderung am Skript nicht neu erzeugt, bricht hier.
+        run: |
+          python -I werkzeuge/ablaeufe.py --nur-dateien
+          git diff --exit-code -- workflows/
+          test -z "$(git status --porcelain -- workflows/)"

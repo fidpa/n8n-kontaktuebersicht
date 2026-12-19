@@ -1,0 +1,20 @@
+# n8n-kontaktuebersicht: n8n für den Prototyp, nur lokal, nur erfundene Daten
+# Start: docker compose up -d, dann http://localhost:5678
+# Tabellen und Abläufe kommen über die API (werkzeuge/), nicht über gemountete Dateien.
+services:
+  n8n:
+    image: docker.n8n.io/n8nio/n8n:3.6.8
+    container_name: n8n-kontaktuebersicht
+    ports:
+      - "127.0.0.1:5678:5678"
+    environment:
+      - GENERIC_TIMEZONE=Europe/Berlin
+      - TZ=Europe/Berlin
+      - N8N_DIAGNOSTICS_ENABLED=false
+      - N8N_PERSONALIZATION_ENABLED=false
+      # Ohne HTTPS auf localhost: sonst setzt der Browser das Anmelde-Cookie nicht
+      - N8N_SECURE_COOKIE=false
+      - N8N_RUNNERS_ENABLED=true
+    volumes:
+      - ./.n8n-daten:/home/node/.n8n
+    restart: "no"

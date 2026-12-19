@@ -1,0 +1,7 @@
+target-version = "py310"
+line-length = 120
+
+[lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM"]
+# Prompts und JavaScript der Code-Knoten stehen als lange Zeilen in Strings
+ignore = ["E501"]

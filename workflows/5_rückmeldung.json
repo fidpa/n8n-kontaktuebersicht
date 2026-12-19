@@ -1,0 +1,348 @@
+{
+  "name": "5 Rückmeldung",
+  "nodes": [
+    {
+      "id": "a2ed04ff-7356-58b1-aa38-588d79714470",
+      "name": "Rückmeldung empfangen",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        100
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "rueckmeldung",
+        "responseMode": "responseNode",
+        "options": {
+          "allowedOrigins": "*"
+        }
+      },
+      "webhookId": "611b9d4c-3e86-5c32-bf18-2d7d33020146"
+    },
+    {
+      "id": "28c40b2c-4b42-5ef0-a26d-b66168ddeecb",
+      "name": "Kontakt lesen",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        260,
+        100
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "TABELLE_kontakte"
+        },
+        "returnAll": true,
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "kontakt_id",
+              "condition": "eq",
+              "keyValue": "={{ $json.body.kontakt_id }}"
+            }
+          ]
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "489c5890-c173-5f57-a1bf-15c99a94f027",
+      "name": "Rückmeldung prüfen",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        100
+      ],
+      "parameters": {
+        "jsCode": "const b = $('Rückmeldung empfangen').first().json.body || {};\nconst k = $input.first().json;\nif (!k || !k.kontakt_id) throw new Error(`Rückmeldung für unbekannten Kontakt: ${String(b.kontakt_id || '').slice(0, 40)}`);\nconst wert = String(b.wert || '');\nconst grund = String(b.grund || '');\nif (!['hilfreich', 'nicht_hilfreich'].includes(wert)) throw new Error(`Unbekannter Wert der Rückmeldung für ${k.kontakt_id}`);\nif (grund && (wert !== 'nicht_hilfreich' || ![\"stimmt_nicht\", \"fehlt\", \"veraltet\", \"gehoert_nicht_hinein\"].includes(grund))) throw new Error(`Unbekannter Grund der Rückmeldung für ${k.kontakt_id}`);\nconst r = { kontakt_id: k.kontakt_id, rueckmeldung: wert, rueckmeldung_grund: grund, rueckmeldung_am: new Date().toISOString() };\n// „Gehört nicht hinein“ (etwa Patientendaten): kennzeichnen, nicht ausblenden. Dieselben Angaben stehen\n// ohnehin in der Zeitleiste, die dieselben Personen sehen; ob die Übersicht herauskommt, entscheidet ein Mensch.\nif (grund === 'gehoert_nicht_hinein') r.uebersicht_gemeldet = true;\nreturn [{ json: r }];"
+      },
+      "notes": "Wert und Grund aus fester Liste, kein Freitext",
+      "notesInFlow": true
+    },
+    {
+      "id": "8438132c-c6dd-5e8b-a3dd-7c65d188a546",
+      "name": "Am Kontakt speichern",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        740,
+        100
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "TABELLE_kontakte"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "kontakt_id",
+              "condition": "eq",
+              "keyValue": "={{ $json.kontakt_id }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "notes": "Im Betrieb: Felder am Kontakt im CRM",
+      "notesInFlow": true
+    },
+    {
+      "id": "2ef58fd4-017b-5168-96aa-4535a7be37fd",
+      "name": "Bei „gehört nicht hinein“",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        980,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const r = $('Rückmeldung prüfen').first().json;\nif (r.rueckmeldung_grund !== 'gehoert_nicht_hinein') return [];\nreturn [{ json: {\n  zeitpunkt: new Date().toISOString(), ablauf: '5 Rückmeldung', art: 'uebersicht_gemeldet', prioritaet: 'P2',\n  meldung: `Übersicht für ${r.kontakt_id} gemeldet: enthält laut MedRep etwas, das nicht hineingehört (etwa Patientendaten). Prüfen bis zum nächsten Arbeitstag. Bestätigt: Übersicht herausnehmen, neu erzeugen, Anweisung an das Modell prüfen; bei Patientendaten den Datenschutzbeauftragten einbeziehen.`,\n}}];"
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "486f8ff0-a386-59f1-9b24-90fe5166f373",
+      "name": "Alarm anlegen",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1220,
+        0
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "insert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "TABELLE_alarme"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "notes": "Im Betrieb: Ticket P2 an den Service-Owner, Prüfung bis zum nächsten Arbeitstag",
+      "notesInFlow": true
+    },
+    {
+      "id": "095e3e54-48b9-5d97-8c18-7c0836b9c676",
+      "name": "Antwort senden",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        980,
+        200
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: true, kontakt_id: $('Rückmeldung prüfen').first().json.kontakt_id, gemeldet: $('Rückmeldung prüfen').first().json.uebersicht_gemeldet === true }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "3b782679-dda4-53e1-95d1-902bb95e595b",
+      "name": "Ticket empfangen",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        400
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "rueckmeldung-ticket",
+        "responseMode": "responseNode",
+        "options": {
+          "allowedOrigins": "*"
+        }
+      },
+      "webhookId": "3d189cde-826c-5bd7-9cb3-691e2d16c484"
+    },
+    {
+      "id": "7faa2030-2900-5b37-b575-391503f0229c",
+      "name": "Ticket aufbereiten",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        260,
+        400
+      ],
+      "parameters": {
+        "jsCode": "const b = $json.body || {};\nconst kontakt = String(b.kontakt_id || '').slice(0, 40);\nconst grund = [\"stimmt_nicht\", \"fehlt\", \"veraltet\", \"gehoert_nicht_hinein\"].includes(b.grund) ? b.grund : '';\nconst beschreibung = String(b.beschreibung || '').trim().slice(0, 2000);\nif (!kontakt || !beschreibung) throw new Error('Ticket ohne Kontakt oder ohne Beschreibung');\nreturn [{ json: {\n  zeitpunkt: new Date().toISOString(), ablauf: '5 Rückmeldung', art: 'ticket_rueckmeldung',\n  prioritaet: grund === 'gehoert_nicht_hinein' ? 'P2' : 'P3',\n  meldung: `Rückmeldung zur Übersicht ${kontakt} (Stand ${String(b.stand || '-').slice(0, 20)}, Grund ${grund || 'ohne'}): ${beschreibung}`,\n}}];"
+      },
+      "notes": "Nachbildung des Ticketsystems; im Betrieb das IT-Service-Management",
+      "notesInFlow": true
+    },
+    {
+      "id": "9e872304-0156-535b-aadb-76d74065dd45",
+      "name": "Ticket anlegen",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        500,
+        400
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "insert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "TABELLE_alarme"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "c6756f1b-c229-5902-8c17-91e19a6ff292",
+      "name": "Ticket bestätigen",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        740,
+        400
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: true }) }}",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Rückmeldung empfangen": {
+      "main": [
+        [
+          {
+            "node": "Kontakt lesen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Kontakt lesen": {
+      "main": [
+        [
+          {
+            "node": "Rückmeldung prüfen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Rückmeldung prüfen": {
+      "main": [
+        [
+          {
+            "node": "Am Kontakt speichern",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Am Kontakt speichern": {
+      "main": [
+        [
+          {
+            "node": "Bei „gehört nicht hinein“",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Antwort senden",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Bei „gehört nicht hinein“": {
+      "main": [
+        [
+          {
+            "node": "Alarm anlegen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ticket empfangen": {
+      "main": [
+        [
+          {
+            "node": "Ticket aufbereiten",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ticket aufbereiten": {
+      "main": [
+        [
+          {
+            "node": "Ticket anlegen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ticket anlegen": {
+      "main": [
+        [
+          {
+            "node": "Ticket bestätigen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "saveDataSuccessExecution": "all",
+    "saveDataErrorExecution": "all",
+    "errorWorkflow": "FEHLERABLAUF"
+  }
+}

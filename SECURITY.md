@@ -1,0 +1,41 @@
+# Sicherheit
+
+## Schwachstelle melden
+
+Bitte kein öffentliches Issue. Stattdessen über GitHub Security Advisories melden: im
+[Reiter Security](https://github.com/fidpa/n8n-kontaktuebersicht/security/advisories) auf „Report a
+vulnerability“. Hilfreich sind Beschreibung, Schritte zum Nachstellen und die vermutete Wirkung.
+
+Eine erste Antwort kommt innerhalb von 72 Stunden, ein Stand innerhalb von 7 Tagen.
+
+| Version | Unterstützt |
+|---|---|
+| 0.1.x | ja |
+
+## Sicherheitsmodell
+
+Das Repo ist ein Prototyp für die eigene Maschine, kein Dienst für ein Netz. Was daraus folgt:
+
+- **Nur localhost.** `docker-compose.yml` bindet n8n an `127.0.0.1:5678`. Die Webhooks, über die die
+  Abläufe ausgelöst werden und die Rückmeldung ankommt, haben keine Anmeldung; die Webhooks der
+  Rückmeldung erlauben jede Herkunft (CORS `*`), damit die statischen HTML-Ansichten sie erreichen. Wer den
+  Port nach außen öffnet, öffnet diese Webhooks mit. Für einen Betrieb im Netz gehören Anmeldung an den
+  Webhooks, eine feste Herkunft und HTTPS davor; das ist ausdrücklich nicht Teil dieses Repos.
+- **Schlüssel.** Der Anthropic-Schlüssel geht einmal als Umgebungsvariable an `einrichten.py` und liegt
+  danach verschlüsselt in der Datenbank von n8n. Der API-Schlüssel von n8n und das Zufallspasswort des
+  Kontos liegen in `.n8n-daten/` mit den Rechten 600; der Ordner ist per `.gitignore` ausgeschlossen.
+  Der API-Schlüssel hat nur die Bereiche für Credentials, Data Tables, Workflows und Executions.
+- **Modelltext im HTML.** Die Übersicht entsteht aus festen HTML-Bausteinen, jeder Text des Modells wird
+  maskiert. Die Ansichten maskieren alle Felder aus den Tabellen.
+- **Eingeschleuste Anweisungen.** Die Nachrichten sind fremder Text. Der Prompt des Kontrollpunkts sagt,
+  dass Anweisungen in der Nachricht Inhalt sind; die Modellaufrufe haben keine Werkzeuge, und ihre Antwort
+  muss einem JSON-Schema folgen. Das senkt die Wirkung, verhindert sie aber nicht.
+- **Interne API von n8n.** `instanz.py` legt Konto und API-Schlüssel über die interne REST-API der
+  Oberfläche an. Sie ist nicht zugesagt; geprüft ist sie mit der Version aus `docker-compose.yml`.
+
+## Was dieses Repo nicht schützt
+
+- echte personenbezogene Daten: Der Testsatz ist erfunden, ein Betrieb mit echten Daten braucht
+  Datenschutz-Folgenabschätzung, Vertrag mit dem Modellanbieter und Löschfristen,
+- einen Rechner, auf dem andere Nutzer `.n8n-daten/` lesen oder auf `127.0.0.1:5678` zugreifen können,
+- Kosten: Jeder Lauf von Kontrollpunkt und Übersicht ist eine bezahlte Anfrage an Anthropic.

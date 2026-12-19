@@ -1,0 +1,32 @@
+# Datenbank, Zugang, API-Schlüssel und Kennungen der lokalen n8n-Instanz
+.n8n-daten/
+.n8n-daten.*/
+
+# Erzeugte HTML-Ansichten (werkzeuge/ansicht.py)
+ansicht/
+
+# Arbeitsnotizen und Texte für eine Veröffentlichung, nicht Teil des Projekts
+*_POST.md
+*-post.md
+TODO.md
+NOTES.md
+PROMPT.md
+
+# Anweisungen für Claude Code
+CLAUDE.md
+.claude/
+
+# Lokale Umgebung
+.env
+.env.*
+
+# Python
+__pycache__/
+*.py[cod]
+.ruff_cache/
+
+# IDE und Betriebssystem
+.idea/
+.vscode/
+.DS_Store
+._*

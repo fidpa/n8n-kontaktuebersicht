@@ -1,0 +1,194 @@
+{
+  "name": "4 Veraltungsprüfung",
+  "nodes": [
+    {
+      "id": "e8e945c8-9d06-5945-89ad-c1b19ddcf659",
+      "name": "Täglich um 6 Uhr",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 6 * * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "d42dba34-b779-5d0c-a99c-f0ce0426245a",
+      "name": "Manuell starten",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        200
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "veraltungspruefung",
+        "responseMode": "lastNode",
+        "responseData": "allEntries",
+        "options": {}
+      },
+      "webhookId": "8d25f13a-93fe-5daf-aff8-57c84f29b903"
+    },
+    {
+      "id": "efb8bea8-f52f-5e9e-9c8b-d11e50635aed",
+      "name": "Kontakte lesen",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        260,
+        100
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "TABELLE_kontakte"
+        },
+        "returnAll": true
+      }
+    },
+    {
+      "id": "286685d8-b341-5c0c-8258-421c6fc7130a",
+      "name": "Ereignisse lesen",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        500,
+        100
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "TABELLE_ereignisse"
+        },
+        "returnAll": true
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "8f34b409-4c55-52df-bfc9-59e91e699c45",
+      "name": "Veraltete Übersichten finden",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        740,
+        100
+      ],
+      "parameters": {
+        "jsCode": "const jetzt = () => new Date().toISOString();\nconst zeit = (w) => (w ? Date.parse(w instanceof Date ? w.toISOString() : String(w)) : 0);\nconst fnv = (s) => { let h = 0x811c9dc5; for (const c of String(s)) { h ^= c.codePointAt(0); h = Math.imul(h, 0x01000193) >>> 0; } return h.toString(16).padStart(8, '0'); };\nconst ohneHtml = (s) => String(s || '').replace(/<li>/gi, '- ').replace(/<\\/(p|li)>/gi, '\\n').replace(/<br\\s*\\/?>/gi, '\\n').replace(/<[^>]+>/g, '').replace(/&rarr;/g, '->').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&nbsp;/g, ' ').replace(/\\n{2,}/g, '\\n').trim();\n\n// Zielwert: Übersicht höchstens 24 Stunden älter als das neueste Ereignis des Kontakts,\n// und für Termine am selben Tag auf dem Stand des Termins (läuft um 6 Uhr, vor Arbeitsbeginn im Markt)\nconst grenzeMs = 24 * 60 * 60 * 1000;\nconst ereignisse = $('Ereignisse lesen').all().map(e => e.json).filter(e => !e.entfernt_am);\nconst veraltet = [], terminOhneStand = [];\nfor (const { json: k } of $('Kontakte lesen').all()) {\n  if (!k.einwilligung || k.uebersicht_gemeldet) continue;   // gemeldete Übersichten meldet Ablauf 5 selbst\n  const eigene = ereignisse.filter(e => e.kontakt_id === k.kontakt_id);\n  const neuestes = Math.max(0, ...eigene.map(e => zeit(e.zeitpunkt)));\n  if (neuestes && neuestes - zeit(k.uebersicht_stand) > grenzeMs && Date.now() - neuestes > grenzeMs) veraltet.push(k.kontakt_id);\n  const termin = zeit(k.naechster_termin);\n  if (eigene.length && termin && termin - Date.now() < grenzeMs\n      && (!k.uebersicht_stand || neuestes > zeit(k.uebersicht_stand) || termin !== zeit(k.uebersicht_termin)))\n    terminOhneStand.push(k.kontakt_id);\n}\nconst ungeprueft = ereignisse.filter(e => !e.sicherheit_geprueft_am && Date.now() - zeit(e.zeitpunkt) > 60 * 60 * 1000).length;\nconst alarme = [];\nif (veraltet.length) alarme.push({ json: { zeitpunkt: jetzt(), ablauf: '4 Veraltungsprüfung', art: 'veraltet', prioritaet: veraltet.length > 10 ? 'P2' : 'P3', meldung: `${veraltet.length} Übersichten älter als der Zielwert: ${veraltet.join(', ')}` } });\nif (terminOhneStand.length) alarme.push({ json: { zeitpunkt: jetzt(), ablauf: '4 Veraltungsprüfung', art: 'termin_ohne_aktuelle_uebersicht', prioritaet: 'P2', meldung: `${terminOhneStand.length} Kontakte mit Termin in den nächsten 24 Stunden ohne aktuelle Übersicht: ${terminOhneStand.join(', ')}` } });\nif (ungeprueft) alarme.push({ json: { zeitpunkt: jetzt(), ablauf: '4 Veraltungsprüfung', art: 'kontrollpunkt_rueckstand', prioritaet: 'P2', meldung: `${ungeprueft} Ereignisse seit über einer Stunde nicht geprüft` } });\nreturn alarme;"
+      },
+      "executeOnce": true,
+      "notes": "Fängt stille Ausfälle, nicht nur Abstürze",
+      "notesInFlow": true
+    },
+    {
+      "id": "486f8ff0-a386-59f1-9b24-90fe5166f373",
+      "name": "Alarm anlegen",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        980,
+        100
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "insert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "TABELLE_alarme"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "notes": "Im Betrieb: Ticket im Ticketsystem",
+      "notesInFlow": true
+    }
+  ],
+  "connections": {
+    "Täglich um 6 Uhr": {
+      "main": [
+        [
+          {
+            "node": "Kontakte lesen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Manuell starten": {
+      "main": [
+        [
+          {
+            "node": "Kontakte lesen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Kontakte lesen": {
+      "main": [
+        [
+          {
+            "node": "Ereignisse lesen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ereignisse lesen": {
+      "main": [
+        [
+          {
+            "node": "Veraltete Übersichten finden",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Veraltete Übersichten finden": {
+      "main": [
+        [
+          {
+            "node": "Alarm anlegen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "saveDataSuccessExecution": "all",
+    "saveDataErrorExecution": "all",
+    "errorWorkflow": "FEHLERABLAUF"
+  }
+}
