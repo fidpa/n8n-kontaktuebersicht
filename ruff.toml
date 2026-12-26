@@ -1,5 +1,8 @@
+required-version = "==0.17.8"  # dieselbe Fassung wie in der CI und in CONTRIBUTING.md
 target-version = "py311"
 line-length = 120
+# Beide Ordner nennen, sonst hängt die Reihenfolge der Importe davon ab, ob ansicht/ gerade existiert
+src = [".", "werkzeuge"]
 
 [lint]
 select = ["E", "F", "W", "I", "UP", "B", "SIM"]

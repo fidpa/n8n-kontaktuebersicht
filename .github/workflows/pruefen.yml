@@ -14,10 +14,15 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
   pruefen:
     name: Prüfen (Python ${{ matrix.python }})
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
@@ -25,15 +30,21 @@ jobs:
         python: ["3.11", "3.15"]
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python }}
       - name: Kompilieren
-        run: python -m py_compile werkzeuge/*.py
+        run: python -m py_compile werkzeuge/*.py tests/*.py
       - name: Ruff
-        run: pipx run ruff check .
+        # Dieselbe Fassung verlangt ruff.toml (required-version)
+        run: pipx run ruff==0.17.8 check .
       - name: JSON gültig
         run: for f in daten/*.json workflows/*.json; do python -m json.tool "$f" > /dev/null || exit 1; done
+      - name: Tests
+        # Führt auch den Code der n8n-Knoten aus, mit dem Node des Runners
+        run: python -m unittest
       - name: workflows/ passt zu ablaeufe.py
         # Die Dateien entstehen aus werkzeuge/ablaeufe.py. Wer sie von Hand ändert oder nach einer
         # Änderung am Skript nicht neu erzeugt, bricht hier.
@@ -41,3 +52,17 @@ jobs:
           python -I werkzeuge/ablaeufe.py --nur-dateien
           git diff --exit-code -- workflows/
           test -z "$(git status --porcelain -- workflows/)"
+
+  durchlauf:
+    # Der Schnellstart der README unter Linux gegen ein echtes n8n, das Modell ist eine Attrappe
+    name: Durchlauf mit n8n
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.15"
+      - run: python tests/durchlauf.py

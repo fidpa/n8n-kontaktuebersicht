@@ -1,11 +1,15 @@
 # n8n-kontaktuebersicht: n8n für den Prototyp, nur lokal, nur erfundene Daten
 # Start: docker compose up -d, dann http://localhost:5678
 # Tabellen und Abläufe kommen über die API (werkzeuge/), nicht über gemountete Dateien.
+# Der Name steht fest, weil Docker das Volume danach benennt: Ein umbenannter Ordner fände sonst seine Daten nicht.
+name: n8n-kontaktuebersicht
+
 services:
   n8n:
     image: docker.n8n.io/n8nio/n8n:3.6.8
     container_name: n8n-kontaktuebersicht
     ports:
+      # Den ersten Port ändern, wenn 5678 belegt ist. Die Werkzeuge lesen ihn aus dieser Zeile.
       - "127.0.0.1:5678:5678"
     environment:
       - GENERIC_TIMEZONE=Europe/Berlin
@@ -15,6 +19,15 @@ services:
       # Ohne HTTPS auf localhost: sonst setzt der Browser das Anmelde-Cookie nicht
       - N8N_SECURE_COOKIE=false
       - N8N_RUNNERS_ENABLED=true
+      # Die Abläufe 2 und 3 zäunen fremden Text mit einem Zufallswert ein, den der Absender nicht erraten kann
+      - NODE_FUNCTION_ALLOW_BUILTIN=crypto
     volumes:
-      - ./.n8n-daten:/home/node/.n8n
+      # Volume statt Ordner im Repo: Einen fehlenden Ordner legt Docker unter Linux als root an, und n8n
+      # (Benutzer node) darf dann nicht hineinschreiben. Ein Volume übernimmt den Besitzer aus dem Image.
+      - n8n-daten:/home/node/.n8n
+    # Absicht: Die Zeitpläne rufen ein bezahltes Modell auf. n8n läuft deshalb nur, wenn es jemand startet,
+    # auch nach einem Neustart des Rechners (dann wieder docker compose up -d).
     restart: "no"
+
+volumes:
+  n8n-daten:

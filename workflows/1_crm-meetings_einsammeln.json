@@ -33,11 +33,18 @@
       "parameters": {
         "httpMethod": "POST",
         "path": "meetings-einsammeln",
+        "authentication": "headerAuth",
         "responseMode": "lastNode",
         "responseData": "allEntries",
         "options": {}
       },
-      "webhookId": "fcd221af-45f3-5cdf-9516-7797ce580131"
+      "webhookId": "fcd221af-45f3-5cdf-9516-7797ce580131",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "CREDENTIAL_WEBHOOK",
+          "name": "Webhook-Schlüssel"
+        }
+      }
     },
     {
       "id": "4e56b552-2945-5f22-bd33-aa26c406542f",
@@ -67,7 +74,8 @@
             }
           ]
         }
-      }
+      },
+      "alwaysOutputData": true
     },
     {
       "id": "afdb0e84-c279-54db-a422-0f0f87cd7809",
@@ -89,6 +97,7 @@
         "returnAll": true
       },
       "executeOnce": true,
+      "alwaysOutputData": true,
       "notes": "Nachbildung: im Betrieb Abfragen an das CRM (geändert seit dem Wasserzeichen; geplant ab jetzt)",
       "notesInFlow": true
     },
@@ -111,7 +120,8 @@
         },
         "returnAll": true
       },
-      "executeOnce": true
+      "executeOnce": true,
+      "alwaysOutputData": true
     },
     {
       "id": "efb8bea8-f52f-5e9e-9c8b-d11e50635aed",
@@ -132,7 +142,60 @@
         },
         "returnAll": true
       },
+      "executeOnce": true,
+      "alwaysOutputData": true
+    },
+    {
+      "id": "ba895c4f-620e-549c-90ec-1eafcc118db9",
+      "name": "Umgehängte Protokolle",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1220,
+        -260
+      ],
+      "parameters": {
+        "jsCode": "const jetzt = () => new Date().toISOString();\nconst zeit = (w) => (w ? Date.parse(w instanceof Date ? w.toISOString() : String(w)) : 0);\nconst spaeteste = (zeiten) => zeiten.reduce((a, b) => Math.max(a, b), 0);\nconst liste = (namen) => namen.slice(0, 20).join(', ') + (namen.length > 20 ? ` und ${namen.length - 20} weitere` : '');\n\nconst STATUS = ['Planned', 'Held', 'Not Held'];\nconst meetings = $('CRM-Meetings lesen').all().map(m => m.json).filter(m => m.meeting_id);\n// Die Leseknoten liefern auch ohne Treffer einen leeren Eintrag, sonst endete der Lauf dort still als Erfolg\nconst vorhanden = new Map($('Ereignisse lesen').all().map(e => e.json).filter(e => e.ereignis_id).map(e => [e.ereignis_id, e]));\nconst geaendert = (m) => spaeteste([zeit(m.geaendert_am), zeit(m.geloescht_am)]);\n\nif (!meetings.length) throw new Error('Das CRM liefert keinen einzigen Termin: Quelle prüfen, geändert wurde nichts');\n// Termin im CRM einem anderen Kontakt zugeordnet: Der Hinweis daraus nennt sonst weiter den falschen. Läuft vor\n// dem Übernehmen, denn danach ist die Umhängung nicht mehr zu erkennen.\nreturn meetings.filter(m => { const alt = vorhanden.get(`CRM-${m.meeting_id}`); return alt && alt.kontakt_id !== m.kontakt_id; })\n  .map(m => ({ json: { ereignis_id: `CRM-${m.meeting_id}`, kontakt_id: m.kontakt_id } }));"
+      },
       "executeOnce": true
+    },
+    {
+      "id": "cb3ba3f5-4397-5afc-a463-6afe1382540d",
+      "name": "Kontakt am Hinweis nachziehen",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1460,
+        -260
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "TABELLE_sicherheitshinweise"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "ereignis_id",
+              "condition": "eq",
+              "keyValue": "={{ $json.ereignis_id }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      }
     },
     {
       "id": "d7d36b34-aaa2-59ef-bf2c-09dc613fb2d6",
@@ -144,8 +207,9 @@
         -60
       ],
       "parameters": {
-        "jsCode": "const jetzt = () => new Date().toISOString();\nconst zeit = (w) => (w ? Date.parse(w instanceof Date ? w.toISOString() : String(w)) : 0);\nconst fnv = (s) => { let h = 0x811c9dc5; for (const c of String(s)) { h ^= c.codePointAt(0); h = Math.imul(h, 0x01000193) >>> 0; } return h.toString(16).padStart(8, '0'); };\nconst ohneHtml = (s) => String(s || '').replace(/<li>/gi, '- ').replace(/<\\/(p|li)>/gi, '\\n').replace(/<br\\s*\\/?>/gi, '\\n').replace(/<[^>]+>/g, '').replace(/&rarr;/g, '->').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&nbsp;/g, ' ').replace(/\\n{2,}/g, '\\n').trim();\n\n// Wasserzeichen mit Überlappung, damit spät gespeicherte Änderungen nicht verloren gehen\nconst ueberlappungMs = 10 * 60 * 1000;\nconst wasserzeichen = zeit($('Wasserzeichen lesen').first().json.wert) - ueberlappungMs;\nconst vorhanden = new Map($('Ereignisse lesen').all().map(e => [e.json.ereignis_id, e.json]));\n\nconst aenderungen = [];\nfor (const { json: m } of $('CRM-Meetings lesen').all()) {\n  if (Math.max(zeit(m.geaendert_am), zeit(m.geloescht_am)) < wasserzeichen) continue;\n  const id = `CRM-${m.meeting_id}`;\n  const alt = vorhanden.get(id);\n  const notizen = ohneHtml(m.notizen);\n  if (m.status !== 'Held' || m.geloescht_am || !notizen) {\n    // Geplant, abgesagt, gelöscht oder ohne Notizen: kein Ereignis. War es eines, zurückziehen.\n    if (alt && !alt.entfernt_am) aenderungen.push({ json: { ereignis_id: id, entfernt_am: jetzt() } });\n    continue;\n  }\n  const text = `${m.titel}\\n${notizen}`;\n  const hash = fnv(text);\n  if (alt && alt.hash === hash) {\n    // Text gleich: nicht neu prüfen. Nur Datum nachziehen oder ein zurückgezogenes Protokoll wiederherstellen.\n    if (zeit(alt.zeitpunkt) !== zeit(m.zeitpunkt) || alt.entfernt_am)\n      aenderungen.push({ json: { ereignis_id: id, zeitpunkt: m.zeitpunkt, entfernt_am: null } });\n    continue;                                          // sonst unverändert: nichts tun (Idempotenz)\n  }\n  aenderungen.push({ json: {\n    ereignis_id: id, kontakt_id: m.kontakt_id, quelle: 'crm_meeting', quell_id: m.meeting_id,\n    zeitpunkt: m.zeitpunkt, verfasser: 'CRM-Terminprotokoll', sprache: '', text, hash,\n    sicherheit_status: '', sicherheit_begruendung: '', sicherheit_auszug: '',\n    sicherheit_geprueft_am: null,                       // neues oder geändertes Protokoll wird (neu) geprüft\n    verarbeitet_am: jetzt(), entfernt_am: null,\n  }});\n}\nreturn aenderungen;"
+        "jsCode": "const jetzt = () => new Date().toISOString();\nconst zeit = (w) => (w ? Date.parse(w instanceof Date ? w.toISOString() : String(w)) : 0);\nconst spaeteste = (zeiten) => zeiten.reduce((a, b) => Math.max(a, b), 0);\nconst liste = (namen) => namen.slice(0, 20).join(', ') + (namen.length > 20 ? ` und ${namen.length - 20} weitere` : '');\n\nconst STATUS = ['Planned', 'Held', 'Not Held'];\nconst meetings = $('CRM-Meetings lesen').all().map(m => m.json).filter(m => m.meeting_id);\n// Die Leseknoten liefern auch ohne Treffer einen leeren Eintrag, sonst endete der Lauf dort still als Erfolg\nconst vorhanden = new Map($('Ereignisse lesen').all().map(e => e.json).filter(e => e.ereignis_id).map(e => [e.ereignis_id, e]));\nconst geaendert = (m) => spaeteste([zeit(m.geaendert_am), zeit(m.geloescht_am)]);\n\nconst ZEICHEN = {\"AElig\": \"Æ\", \"Aacute\": \"Á\", \"Acirc\": \"Â\", \"Agrave\": \"À\", \"Alpha\": \"Α\", \"Aring\": \"Å\", \"Atilde\": \"Ã\", \"Auml\": \"Ä\", \"Beta\": \"Β\", \"Ccedil\": \"Ç\", \"Chi\": \"Χ\", \"Dagger\": \"‡\", \"Delta\": \"Δ\", \"ETH\": \"Ð\", \"Eacute\": \"É\", \"Ecirc\": \"Ê\", \"Egrave\": \"È\", \"Epsilon\": \"Ε\", \"Eta\": \"Η\", \"Euml\": \"Ë\", \"Gamma\": \"Γ\", \"Iacute\": \"Í\", \"Icirc\": \"Î\", \"Igrave\": \"Ì\", \"Iota\": \"Ι\", \"Iuml\": \"Ï\", \"Kappa\": \"Κ\", \"Lambda\": \"Λ\", \"Mu\": \"Μ\", \"Ntilde\": \"Ñ\", \"Nu\": \"Ν\", \"OElig\": \"Œ\", \"Oacute\": \"Ó\", \"Ocirc\": \"Ô\", \"Ograve\": \"Ò\", \"Omega\": \"Ω\", \"Omicron\": \"Ο\", \"Oslash\": \"Ø\", \"Otilde\": \"Õ\", \"Ouml\": \"Ö\", \"Phi\": \"Φ\", \"Pi\": \"Π\", \"Prime\": \"″\", \"Psi\": \"Ψ\", \"Rho\": \"Ρ\", \"Scaron\": \"Š\", \"Sigma\": \"Σ\", \"THORN\": \"Þ\", \"Tau\": \"Τ\", \"Theta\": \"Θ\", \"Uacute\": \"Ú\", \"Ucirc\": \"Û\", \"Ugrave\": \"Ù\", \"Upsilon\": \"Υ\", \"Uuml\": \"Ü\", \"Xi\": \"Ξ\", \"Yacute\": \"Ý\", \"Yuml\": \"Ÿ\", \"Zeta\": \"Ζ\", \"aacute\": \"á\", \"acirc\": \"â\", \"acute\": \"´\", \"aelig\": \"æ\", \"agrave\": \"à\", \"alefsym\": \"ℵ\", \"alpha\": \"α\", \"amp\": \"&\", \"and\": \"∧\", \"ang\": \"∠\", \"aring\": \"å\", \"asymp\": \"≈\", \"atilde\": \"ã\", \"auml\": \"ä\", \"bdquo\": \"„\", \"beta\": \"β\", \"brvbar\": \"¦\", \"bull\": \"•\", \"cap\": \"∩\", \"ccedil\": \"ç\", \"cedil\": \"¸\", \"cent\": \"¢\", \"chi\": \"χ\", \"circ\": \"ˆ\", \"clubs\": \"♣\", \"cong\": \"≅\", \"copy\": \"©\", \"crarr\": \"↵\", \"cup\": \"∪\", \"curren\": \"¤\", \"dArr\": \"⇓\", \"dagger\": \"†\", \"darr\": \"↓\", \"deg\": \"°\", \"delta\": \"δ\", \"diams\": \"♦\", \"divide\": \"÷\", \"eacute\": \"é\", \"ecirc\": \"ê\", \"egrave\": \"è\", \"empty\": \"∅\", \"emsp\": \" \", \"ensp\": \" \", \"epsilon\": \"ε\", \"equiv\": \"≡\", \"eta\": \"η\", \"eth\": \"ð\", \"euml\": \"ë\", \"euro\": \"€\", \"exist\": \"∃\", \"fnof\": \"ƒ\", \"forall\": \"∀\", \"frac12\": \"½\", \"frac14\": \"¼\", \"frac34\": \"¾\", \"frasl\": \"⁄\", \"gamma\": \"γ\", \"ge\": \"≥\", \"gt\": \">\", \"hArr\": \"⇔\", \"harr\": \"↔\", \"hearts\": \"♥\", \"hellip\": \"…\", \"iacute\": \"í\", \"icirc\": \"î\", \"iexcl\": \"¡\", \"igrave\": \"ì\", \"image\": \"ℑ\", \"infin\": \"∞\", \"int\": \"∫\", \"iota\": \"ι\", \"iquest\": \"¿\", \"isin\": \"∈\", \"iuml\": \"ï\", \"kappa\": \"κ\", \"lArr\": \"⇐\", \"lambda\": \"λ\", \"lang\": \"〈\", \"laquo\": \"«\", \"larr\": \"←\", \"lceil\": \"⌈\", \"ldquo\": \"“\", \"le\": \"≤\", \"lfloor\": \"⌊\", \"lowast\": \"∗\", \"loz\": \"◊\", \"lrm\": \"‎\", \"lsaquo\": \"‹\", \"lsquo\": \"‘\", \"lt\": \"<\", \"macr\": \"¯\", \"mdash\": \"—\", \"micro\": \"µ\", \"middot\": \"·\", \"minus\": \"−\", \"mu\": \"μ\", \"nabla\": \"∇\", \"nbsp\": \" \", \"ndash\": \"–\", \"ne\": \"≠\", \"ni\": \"∋\", \"not\": \"¬\", \"notin\": \"∉\", \"nsub\": \"⊄\", \"ntilde\": \"ñ\", \"nu\": \"ν\", \"oacute\": \"ó\", \"ocirc\": \"ô\", \"oelig\": \"œ\", \"ograve\": \"ò\", \"oline\": \"‾\", \"omega\": \"ω\", \"omicron\": \"ο\", \"oplus\": \"⊕\", \"or\": \"∨\", \"ordf\": \"ª\", \"ordm\": \"º\", \"oslash\": \"ø\", \"otilde\": \"õ\", \"otimes\": \"⊗\", \"ouml\": \"ö\", \"para\": \"¶\", \"part\": \"∂\", \"permil\": \"‰\", \"perp\": \"⊥\", \"phi\": \"φ\", \"pi\": \"π\", \"piv\": \"ϖ\", \"plusmn\": \"±\", \"pound\": \"£\", \"prime\": \"′\", \"prod\": \"∏\", \"prop\": \"∝\", \"psi\": \"ψ\", \"quot\": \"\\\"\", \"rArr\": \"⇒\", \"radic\": \"√\", \"rang\": \"〉\", \"raquo\": \"»\", \"rarr\": \"->\", \"rceil\": \"⌉\", \"rdquo\": \"”\", \"real\": \"ℜ\", \"reg\": \"®\", \"rfloor\": \"⌋\", \"rho\": \"ρ\", \"rlm\": \"‏\", \"rsaquo\": \"›\", \"rsquo\": \"’\", \"sbquo\": \"‚\", \"scaron\": \"š\", \"sdot\": \"⋅\", \"sect\": \"§\", \"shy\": \"­\", \"sigma\": \"σ\", \"sigmaf\": \"ς\", \"sim\": \"∼\", \"spades\": \"♠\", \"sub\": \"⊂\", \"sube\": \"⊆\", \"sum\": \"∑\", \"sup\": \"⊃\", \"sup1\": \"¹\", \"sup2\": \"²\", \"sup3\": \"³\", \"supe\": \"⊇\", \"szlig\": \"ß\", \"tau\": \"τ\", \"there4\": \"∴\", \"theta\": \"θ\", \"thetasym\": \"ϑ\", \"thinsp\": \" \", \"thorn\": \"þ\", \"tilde\": \"˜\", \"times\": \"×\", \"trade\": \"™\", \"uArr\": \"⇑\", \"uacute\": \"ú\", \"uarr\": \"↑\", \"ucirc\": \"û\", \"ugrave\": \"ù\", \"uml\": \"¨\", \"upsih\": \"ϒ\", \"upsilon\": \"υ\", \"uuml\": \"ü\", \"weierp\": \"℘\", \"xi\": \"ξ\", \"yacute\": \"ý\", \"yen\": \"¥\", \"yuml\": \"ÿ\", \"zeta\": \"ζ\", \"zwj\": \"‍\", \"zwnj\": \"‌\", \"apos\": \"'\"};\nconst zeichencode = (ganz, code) => {\n  if (code[0] !== '#') return Object.hasOwn(ZEICHEN, code) ? ZEICHEN[code] : ganz;\n  const n = /^#x/i.test(code) ? parseInt(code.slice(2), 16) : parseInt(code.slice(1), 10);\n  return n === 160 ? ' ' : n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : ganz;\n};\nconst ohneHtml = (s) => String(s || '')\n  .replace(/<li\\b[^>]*>/gi, '\\n- ')\n  .replace(/<\\/?(p|div|h[1-6]|ul|ol|li|table|tr|blockquote|pre|br)\\b[^>]*>/gi, '\\n')\n  .replace(/<\\/t[dh]>/gi, ' ')\n  .replace(/<[^>]+>/g, '')\n  .replace(/&(#x[0-9a-f]+|#[0-9]+|[a-z][a-z0-9]*);/gi, zeichencode)\n  .replace(/\\n{2,}/g, '\\n').trim();\n\nconst fnv = (s) => { let h = 0x811c9dc5; for (const c of String(s)) { h ^= c.codePointAt(0); h = Math.imul(h, 0x01000193) >>> 0; } return h.toString(16).padStart(8, '0'); };\n// Wasserzeichen mit Überlappung, damit spät gespeicherte Änderungen nicht verloren gehen\nconst ueberlappungMs = 10 * 60 * 1000;\nconst wasserzeichen = zeit($('Wasserzeichen lesen').first().json.wert) - ueberlappungMs;\n\nconst aenderungen = [];\nfor (const m of meetings) {\n  const id = `CRM-${m.meeting_id}`;\n  const alt = vorhanden.get(id);\n  const umgehaengt = alt && alt.kontakt_id !== m.kontakt_id;\n  if (geaendert(m) < wasserzeichen && !umgehaengt) continue;\n  if (!m.geloescht_am && !STATUS.includes(m.status)) continue;   // meldet der Knoten „Unbekannter Status“\n  const notizen = ohneHtml(m.notizen);\n  if (m.status !== 'Held' || m.geloescht_am || !notizen) {\n    // Geplant, abgesagt, gelöscht oder ohne Notizen: kein Ereignis. War es eines, zurückziehen.\n    if (alt && !alt.entfernt_am) aenderungen.push({ json: { ereignis_id: id, entfernt_am: jetzt() } });\n    continue;\n  }\n  const text = `${m.titel}\\n${notizen}`;\n  const hash = fnv(text);\n  if (alt && alt.hash === hash) {\n    // Text gleich: nicht neu prüfen. Nur Datum und Kontakt nachziehen oder ein zurückgezogenes Protokoll\n    // wiederherstellen.\n    if (zeit(alt.zeitpunkt) !== zeit(m.zeitpunkt) || umgehaengt || alt.entfernt_am)\n      aenderungen.push({ json: { ereignis_id: id, kontakt_id: m.kontakt_id, zeitpunkt: m.zeitpunkt, verarbeitet_am: jetzt(), entfernt_am: null } });\n    continue;                                          // sonst unverändert: nichts tun (Idempotenz)\n  }\n  aenderungen.push({ json: {\n    ereignis_id: id, kontakt_id: m.kontakt_id, quelle: 'crm_meeting', quell_id: m.meeting_id,\n    zeitpunkt: m.zeitpunkt, verfasser: 'CRM-Terminprotokoll', sprache: '', text, hash,\n    sicherheit_status: '', sicherheit_begruendung: '', sicherheit_auszug: '',\n    sicherheit_geprueft_am: null,                       // neues oder geändertes Protokoll wird (neu) geprüft\n    verarbeitet_am: jetzt(), entfernt_am: null,\n  }});\n}\nreturn aenderungen;"
       },
+      "executeOnce": true,
       "notes": "Nur gehaltene Termine mit Notizen; Hash gegen Doppelverarbeitung",
       "notesInFlow": true
     },
@@ -188,8 +252,8 @@
       }
     },
     {
-      "id": "fc2992ca-e038-51ee-bfdd-d8cb355a6025",
-      "name": "Nächsten Termin bestimmen",
+      "id": "aa21d725-baab-54c1-8783-0b55524df0b3",
+      "name": "Unbekannter Status",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
@@ -197,8 +261,63 @@
         140
       ],
       "parameters": {
-        "jsCode": "const jetzt = () => new Date().toISOString();\nconst zeit = (w) => (w ? Date.parse(w instanceof Date ? w.toISOString() : String(w)) : 0);\nconst fnv = (s) => { let h = 0x811c9dc5; for (const c of String(s)) { h ^= c.codePointAt(0); h = Math.imul(h, 0x01000193) >>> 0; } return h.toString(16).padStart(8, '0'); };\nconst ohneHtml = (s) => String(s || '').replace(/<li>/gi, '- ').replace(/<\\/(p|li)>/gi, '\\n').replace(/<br\\s*\\/?>/gi, '\\n').replace(/<[^>]+>/g, '').replace(/&rarr;/g, '->').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&nbsp;/g, ' ').replace(/\\n{2,}/g, '\\n').trim();\n\n// Bei jedem Lauf aus allen geplanten Terminen neu bestimmt, nicht nur aus den geänderten: So wirken\n// Verschiebung, Absage, Löschung und ein verstrichener Termin auch ohne eigene Änderungsmeldung.\n// Im Betrieb eine Abfrage: Meetings mit Status Planned und Beginn ab jetzt, mit den verknüpften Kontakten.\nconst jetztMs = Date.now();\nconst naechster = new Map();\nfor (const { json: m } of $('CRM-Meetings lesen').all()) {\n  if (m.status !== 'Planned' || m.geloescht_am || zeit(m.zeitpunkt) < jetztMs) continue;\n  const bisher = naechster.get(m.kontakt_id);\n  if (!bisher || zeit(m.zeitpunkt) < zeit(bisher)) naechster.set(m.kontakt_id, m.zeitpunkt);\n}\nconst aenderungen = [];\nfor (const { json: k } of $('Kontakte lesen').all()) {\n  const termin = naechster.get(k.kontakt_id) || null;\n  if (zeit(termin) !== zeit(k.naechster_termin))\n    aenderungen.push({ json: { kontakt_id: k.kontakt_id, naechster_termin: termin } });\n}\nreturn aenderungen;"
+        "jsCode": "const jetzt = () => new Date().toISOString();\nconst zeit = (w) => (w ? Date.parse(w instanceof Date ? w.toISOString() : String(w)) : 0);\nconst spaeteste = (zeiten) => zeiten.reduce((a, b) => Math.max(a, b), 0);\nconst liste = (namen) => namen.slice(0, 20).join(', ') + (namen.length > 20 ? ` und ${namen.length - 20} weitere` : '');\n\nconst STATUS = ['Planned', 'Held', 'Not Held'];\nconst meetings = $('CRM-Meetings lesen').all().map(m => m.json).filter(m => m.meeting_id);\n// Die Leseknoten liefern auch ohne Treffer einen leeren Eintrag, sonst endete der Lauf dort still als Erfolg\nconst vorhanden = new Map($('Ereignisse lesen').all().map(e => e.json).filter(e => e.ereignis_id).map(e => [e.ereignis_id, e]));\nconst geaendert = (m) => spaeteste([zeit(m.geaendert_am), zeit(m.geloescht_am)]);\n\nreturn meetings.filter(m => !m.geloescht_am && !STATUS.includes(m.status)).map(m => ({ json: {\n  zeitpunkt: jetzt(), ablauf: '1 CRM-Meetings einsammeln', art: 'unbekannter_terminstatus', prioritaet: 'P2',\n  meldung: `Termin ${m.meeting_id} (${m.kontakt_id}) trägt den unbekannten Status „${String(m.status ?? '').slice(0, 40)}“ und wird nicht verarbeitet. Bekannt sind ${STATUS.join(', ')}.`,\n}}));"
       },
+      "executeOnce": true
+    },
+    {
+      "id": "c0409b48-c70c-57e5-9447-b8ea77efcf6a",
+      "name": "Unbekannten Status melden",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1460,
+        140
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "upsert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "TABELLE_alarme"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "meldung",
+              "condition": "eq",
+              "keyValue": "={{ $json.meldung }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "notes": "Im Betrieb: Ticket im Ticketsystem",
+      "notesInFlow": true
+    },
+    {
+      "id": "fc2992ca-e038-51ee-bfdd-d8cb355a6025",
+      "name": "Nächsten Termin bestimmen",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1220,
+        340
+      ],
+      "parameters": {
+        "jsCode": "const jetzt = () => new Date().toISOString();\nconst zeit = (w) => (w ? Date.parse(w instanceof Date ? w.toISOString() : String(w)) : 0);\nconst spaeteste = (zeiten) => zeiten.reduce((a, b) => Math.max(a, b), 0);\nconst liste = (namen) => namen.slice(0, 20).join(', ') + (namen.length > 20 ? ` und ${namen.length - 20} weitere` : '');\n\nconst STATUS = ['Planned', 'Held', 'Not Held'];\nconst meetings = $('CRM-Meetings lesen').all().map(m => m.json).filter(m => m.meeting_id);\n// Die Leseknoten liefern auch ohne Treffer einen leeren Eintrag, sonst endete der Lauf dort still als Erfolg\nconst vorhanden = new Map($('Ereignisse lesen').all().map(e => e.json).filter(e => e.ereignis_id).map(e => [e.ereignis_id, e]));\nconst geaendert = (m) => spaeteste([zeit(m.geaendert_am), zeit(m.geloescht_am)]);\n\n// Bei jedem Lauf aus allen geplanten Terminen neu bestimmt, nicht nur aus den geänderten: So wirken\n// Verschiebung, Absage, Löschung und ein verstrichener Termin auch ohne eigene Änderungsmeldung.\n// Im Betrieb eine Abfrage: Meetings mit Status Planned und Beginn ab jetzt, mit den verknüpften Kontakten.\nconst jetztMs = Date.now();\nconst naechster = new Map();\nfor (const m of meetings) {\n  if (m.status !== 'Planned' || m.geloescht_am || zeit(m.zeitpunkt) < jetztMs) continue;\n  const bisher = naechster.get(m.kontakt_id);\n  if (!bisher || zeit(m.zeitpunkt) < zeit(bisher)) naechster.set(m.kontakt_id, m.zeitpunkt);\n}\nconst aenderungen = [];\nfor (const { json: k } of $('Kontakte lesen').all()) {\n  if (!k.kontakt_id) continue;\n  const termin = naechster.get(k.kontakt_id) || null;\n  if (zeit(termin) !== zeit(k.naechster_termin))\n    aenderungen.push({ json: { kontakt_id: k.kontakt_id, naechster_termin: termin } });\n}\nreturn aenderungen;"
+      },
+      "executeOnce": true,
       "notes": "Frühester geplanter Termin ab jetzt, bei jedem Lauf neu",
       "notesInFlow": true
     },
@@ -209,7 +328,7 @@
       "typeVersion": 1.1,
       "position": [
         1460,
-        140
+        340
       ],
       "parameters": {
         "resource": "row",
@@ -249,10 +368,10 @@
       "typeVersion": 2,
       "position": [
         1220,
-        340
+        540
       ],
       "parameters": {
-        "jsCode": "const jetzt = () => new Date().toISOString();\nconst zeit = (w) => (w ? Date.parse(w instanceof Date ? w.toISOString() : String(w)) : 0);\nconst fnv = (s) => { let h = 0x811c9dc5; for (const c of String(s)) { h ^= c.codePointAt(0); h = Math.imul(h, 0x01000193) >>> 0; } return h.toString(16).padStart(8, '0'); };\nconst ohneHtml = (s) => String(s || '').replace(/<li>/gi, '- ').replace(/<\\/(p|li)>/gi, '\\n').replace(/<br\\s*\\/?>/gi, '\\n').replace(/<[^>]+>/g, '').replace(/&rarr;/g, '->').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&nbsp;/g, ' ').replace(/\\n{2,}/g, '\\n').trim();\n\nconst meetings = $('CRM-Meetings lesen').all().map(m => Math.max(zeit(m.json.geaendert_am), zeit(m.json.geloescht_am)));\nreturn [{ json: { schluessel: 'meetings_wasserzeichen', wert: new Date(Math.max(...meetings)).toISOString() } }];"
+        "jsCode": "const jetzt = () => new Date().toISOString();\nconst zeit = (w) => (w ? Date.parse(w instanceof Date ? w.toISOString() : String(w)) : 0);\nconst spaeteste = (zeiten) => zeiten.reduce((a, b) => Math.max(a, b), 0);\nconst liste = (namen) => namen.slice(0, 20).join(', ') + (namen.length > 20 ? ` und ${namen.length - 20} weitere` : '');\n\nconst STATUS = ['Planned', 'Held', 'Not Held'];\nconst meetings = $('CRM-Meetings lesen').all().map(m => m.json).filter(m => m.meeting_id);\n// Die Leseknoten liefern auch ohne Treffer einen leeren Eintrag, sonst endete der Lauf dort still als Erfolg\nconst vorhanden = new Map($('Ereignisse lesen').all().map(e => e.json).filter(e => e.ereignis_id).map(e => [e.ereignis_id, e]));\nconst geaendert = (m) => spaeteste([zeit(m.geaendert_am), zeit(m.geloescht_am)]);\n\nreturn [{ json: { schluessel: 'meetings_wasserzeichen', wert: new Date(spaeteste(meetings.map(geaendert))).toISOString() } }];"
       },
       "executeOnce": true
     },
@@ -263,11 +382,11 @@
       "typeVersion": 1.1,
       "position": [
         1460,
-        340
+        540
       ],
       "parameters": {
         "resource": "row",
-        "operation": "update",
+        "operation": "upsert",
         "dataTableId": {
           "__rl": true,
           "mode": "id",
@@ -355,7 +474,17 @@
       "main": [
         [
           {
+            "node": "Umgehängte Protokolle",
+            "type": "main",
+            "index": 0
+          },
+          {
             "node": "Protokolle abgleichen",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Unbekannter Status",
             "type": "main",
             "index": 0
           },
@@ -372,11 +501,33 @@
         ]
       ]
     },
+    "Umgehängte Protokolle": {
+      "main": [
+        [
+          {
+            "node": "Kontakt am Hinweis nachziehen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
     "Protokolle abgleichen": {
       "main": [
         [
           {
             "node": "In Ereignisse übernehmen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Unbekannter Status": {
+      "main": [
+        [
+          {
+            "node": "Unbekannten Status melden",
             "type": "main",
             "index": 0
           }

@@ -13,13 +13,26 @@ was nicht, steht in der README unter „Grenzen“ und „Nicht geplant“; Wün
 ## Prüfungen
 
 ```bash
-python3 -m py_compile werkzeuge/*.py
-ruff check .
-python3 -I werkzeuge/ablaeufe.py --nur-dateien && git diff --exit-code -- workflows/
+python3 -I werkzeuge/ablaeufe.py --nur-dateien   # workflows/ neu erzeugen
+pipx run ruff==0.17.8 check .                    # andere Fassungen lehnt ruff.toml ab
+python3 -m unittest                              # braucht Node, kein n8n und kein Netz
+python3 tests/durchlauf.py                       # braucht Docker, rund eine Minute
 ```
 
-Dasselbe läuft in der CI. Die Abläufe unter `workflows/` entstehen aus `werkzeuge/ablaeufe.py`:
-Änderungen gehören ins Skript, danach die Dateien neu erzeugen und beides zusammen einchecken.
+Die CI führt dasselbe aus und kompiliert dazu die Skripte und prüft das JSON. Außerdem verlangt sie, dass
+`workflows/` vollständig eingecheckt ist. Nach dem Commit darf dieser Befehl deshalb nichts ausgeben:
+
+```bash
+git status --porcelain -- workflows/
+```
+
+Die Abläufe unter `workflows/` entstehen aus `werkzeuge/ablaeufe.py`: Änderungen gehören ins Skript, danach
+die Dateien neu erzeugen und beides zusammen einchecken. Wer einen Ablauf umbenennt, löscht die alte Datei.
+
+`python3 -m unittest` führt den Code der Knoten in Node aus und prüft die Werkzeuge ohne n8n.
+`tests/durchlauf.py` richtet nach der README eine eigene Instanz in einem Temp-Ordner ein und spielt durch,
+was sich nur dort zeigt, etwa zwei Läufe zugleich. Das Modell ersetzt dabei `tests/attrappe.js`. Zu einer
+Änderung am Verhalten gehört ein Test, der ohne sie scheitert.
 
 Wer Prompts, Schemas oder die Auswahl der Ereignisse ändert, lässt die Abläufe einmal gegen den Testsatz
 laufen (README, „Schnellstart“ und „Bedienen“) und nennt im Pull Request, was Kontrollpunkt und Übersicht

@@ -13,12 +13,19 @@
       "parameters": {
         "httpMethod": "POST",
         "path": "rueckmeldung",
+        "authentication": "headerAuth",
         "responseMode": "responseNode",
         "options": {
           "allowedOrigins": "*"
         }
       },
-      "webhookId": "611b9d4c-3e86-5c32-bf18-2d7d33020146"
+      "webhookId": "611b9d4c-3e86-5c32-bf18-2d7d33020146",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "CREDENTIAL_WEBHOOK",
+          "name": "Webhook-Schlüssel"
+        }
+      }
     },
     {
       "id": "28c40b2c-4b42-5ef0-a26d-b66168ddeecb",
@@ -116,7 +123,7 @@
         0
       ],
       "parameters": {
-        "jsCode": "const r = $('Rückmeldung prüfen').first().json;\nif (r.rueckmeldung_grund !== 'gehoert_nicht_hinein') return [];\nreturn [{ json: {\n  zeitpunkt: new Date().toISOString(), ablauf: '5 Rückmeldung', art: 'uebersicht_gemeldet', prioritaet: 'P2',\n  meldung: `Übersicht für ${r.kontakt_id} gemeldet: enthält laut MedRep etwas, das nicht hineingehört (etwa Patientendaten). Prüfen bis zum nächsten Arbeitstag. Bestätigt: Übersicht herausnehmen, neu erzeugen, Anweisung an das Modell prüfen; bei Patientendaten den Datenschutzbeauftragten einbeziehen.`,\n}}];"
+        "jsCode": "const r = $('Rückmeldung prüfen').first().json;\nif (r.rueckmeldung_grund !== 'gehoert_nicht_hinein') return [];\nreturn [{ json: {\n  zeitpunkt: new Date().toISOString(), ablauf: '5 Rückmeldung', art: 'uebersicht_gemeldet', prioritaet: 'P2',\n  meldung: `Übersicht für ${r.kontakt_id} gemeldet: enthält laut MedRep etwas, das nicht hineingehört (etwa Patientendaten). Prüfen bis zum nächsten Arbeitstag, bis dahin entsteht keine neue. Unbegründet: werkzeuge/freigeben.py uebersicht ${r.kontakt_id}. Bestätigt: dasselbe mit --verwerfen und die Anweisung an das Modell prüfen; bei Patientendaten den Datenschutzbeauftragten einbeziehen.`,\n}}];"
       },
       "executeOnce": true
     },
@@ -161,7 +168,7 @@
       ],
       "parameters": {
         "respondWith": "json",
-        "responseBody": "={{ JSON.stringify({ ok: true, kontakt_id: $('Rückmeldung prüfen').first().json.kontakt_id, gemeldet: $('Rückmeldung prüfen').first().json.uebersicht_gemeldet === true }) }}",
+        "responseBody": "={{ JSON.stringify({ ok: true, kontakt_id: $('Am Kontakt speichern').first().json.kontakt_id, gemeldet: $('Am Kontakt speichern').first().json.uebersicht_gemeldet === true }) }}",
         "options": {}
       }
     },
@@ -177,12 +184,19 @@
       "parameters": {
         "httpMethod": "POST",
         "path": "rueckmeldung-ticket",
+        "authentication": "headerAuth",
         "responseMode": "responseNode",
         "options": {
           "allowedOrigins": "*"
         }
       },
-      "webhookId": "3d189cde-826c-5bd7-9cb3-691e2d16c484"
+      "webhookId": "3d189cde-826c-5bd7-9cb3-691e2d16c484",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "CREDENTIAL_WEBHOOK",
+          "name": "Webhook-Schlüssel"
+        }
+      }
     },
     {
       "id": "7faa2030-2900-5b37-b575-391503f0229c",
@@ -194,7 +208,7 @@
         400
       ],
       "parameters": {
-        "jsCode": "const b = $json.body || {};\nconst kontakt = String(b.kontakt_id || '').slice(0, 40);\nconst grund = [\"stimmt_nicht\", \"fehlt\", \"veraltet\", \"gehoert_nicht_hinein\"].includes(b.grund) ? b.grund : '';\nconst beschreibung = String(b.beschreibung || '').trim().slice(0, 2000);\nif (!kontakt || !beschreibung) throw new Error('Ticket ohne Kontakt oder ohne Beschreibung');\nreturn [{ json: {\n  zeitpunkt: new Date().toISOString(), ablauf: '5 Rückmeldung', art: 'ticket_rueckmeldung',\n  prioritaet: grund === 'gehoert_nicht_hinein' ? 'P2' : 'P3',\n  meldung: `Rückmeldung zur Übersicht ${kontakt} (Stand ${String(b.stand || '-').slice(0, 20)}, Grund ${grund || 'ohne'}): ${beschreibung}`,\n}}];"
+        "jsCode": "const b = $json.body || {};\nconst kontakt = String(b.kontakt_id || '').slice(0, 40);\nconst grund = [\"stimmt_nicht\", \"fehlt\", \"veraltet\", \"gehoert_nicht_hinein\"].includes(b.grund) ? b.grund : '';\nconst voll = String(b.beschreibung || '').trim();\nconst max = 2000;\nif (!kontakt || !voll) throw new Error('Ticket ohne Kontakt oder ohne Beschreibung');\nconst gekuerzt = voll.length > max;   // dann sagt es das Ticket und die Antwort (gekuerzt)\nreturn [{ json: {\n  zeitpunkt: new Date().toISOString(), ablauf: '5 Rückmeldung', art: 'ticket_rueckmeldung',\n  prioritaet: grund === 'gehoert_nicht_hinein' ? 'P2' : 'P3',\n  meldung: `Rückmeldung zur Übersicht ${kontakt} (Stand ${String(b.stand || '-').slice(0, 20)}, Grund ${grund || 'ohne'}): ${voll.slice(0, max)}`\n    + (gekuerzt ? ` [gekürzt: die ersten ${max} von ${voll.length} Zeichen]` : ''),\n}}];"
       },
       "notes": "Nachbildung des Ticketsystems; im Betrieb das IT-Service-Management",
       "notesInFlow": true
@@ -238,7 +252,7 @@
       ],
       "parameters": {
         "respondWith": "json",
-        "responseBody": "={{ JSON.stringify({ ok: true }) }}",
+        "responseBody": "={{ JSON.stringify({ ok: true, gekuerzt: String($('Ticket empfangen').first().json.body.beschreibung).trim().length > 2000 }) }}",
         "options": {}
       }
     }
