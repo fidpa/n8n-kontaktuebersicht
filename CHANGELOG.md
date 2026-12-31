@@ -5,6 +5,13 @@ Alle nennenswerten Änderungen an diesem Projekt stehen hier.
 Das Format folgt [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), die Versionen folgen
 [Semantic Versioning](https://semver.org/lang/de/).
 
+## [0.2.1] - 2026-12-31
+
+### Hinzugefügt
+
+- README: Video (53 Sekunden) mit einem gespeicherten Lauf, von der Nachricht über den Kontrollpunkt bis zur
+  Übersicht. Abläufe und Werkzeuge sind unverändert.
+
 ## [0.2.0] - 2026-12-26
 
 ### Umstieg von 0.1.x
@@ -111,6 +118,7 @@ Aufrufe der Webhooks brauchen jetzt eine Kopfzeile: `curl -H @.n8n-daten/webhook
 - CI mit Kompilieren unter Python 3.10 und 3.13, Ruff, JSON-Prüfung und Abgleich von `workflows/` mit
   `ablaeufe.py`.
 
+[0.2.1]: https://github.com/fidpa/n8n-kontaktuebersicht/releases/tag/v0.2.1
 [0.2.0]: https://github.com/fidpa/n8n-kontaktuebersicht/releases/tag/v0.2.0
 [0.1.1]: https://github.com/fidpa/n8n-kontaktuebersicht/releases/tag/v0.1.1
 [0.1.0]: https://github.com/fidpa/n8n-kontaktuebersicht/releases/tag/v0.1.0

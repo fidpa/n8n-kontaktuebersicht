@@ -19,6 +19,12 @@ nicht in der Zusammenfassung untergeht, sondern bei der Arzneimittelsicherheit l
 Das Repo ist ein **Prototyp mit erfundenen Daten**. CRM, Ticketsystem und Nachrichteneingang sind in
 n8n Data Tables nachgebildet, die Ansichten sind statische HTML-Seiten.
 
+https://github.com/user-attachments/assets/46219cc6-5d75-4d80-a377-483b85f4bfd5
+
+*Das Video (53 Sekunden) startet stumm, bitte den Ton einschalten: Der Erzähler spricht deutsch, ein Zitat ist
+englisch. Es zeigt einen gespeicherten Lauf vom 31.12.2026 mit den erfundenen Daten des Testsatzes. Die
+Nachricht am Anfang steht auf einer eigens dafür gebauten Seite, weil der Prototyp keinen Posteingang hat.*
+
 > **Sprachhinweis:** Code, Prompts, Abläufe und diese Dokumentation sind deutsch. Die Prompts sind so
 > gegen das Modell getestet; eine Übersetzung hieße, neu zu testen. Die Nachrichten im Testsatz sind
 > englisch und französisch, die Titel der CRM-Termine deutsch. Die Übersichten erscheinen in der Sprache
